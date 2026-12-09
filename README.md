@@ -21,6 +21,7 @@ see [docs/spec.md](docs/spec.md#the-release-manifest-releasetxt) and run
 | [docs/spec.md](docs/spec.md) | Options, layout, both manifests, what is not built yet |
 | [docs/architecture.md](docs/architecture.md) | How the script works, with diagrams |
 | [docs/adr/](docs/adr/README.md) | Decisions |
+| [release/](release/README.md) | `make` targets and scripts that build and publish a release from the owner's Mac |
 | [tests/](tests/test_install.py) | Tests against fake local releases |
 
 Agents and people working here read [AGENTS.md](AGENTS.md) first.

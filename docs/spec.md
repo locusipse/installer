@@ -5,9 +5,10 @@ is in the [ADRs](adr/README.md). How it works inside is in
 [architecture.md](architecture.md).
 
 Status (2026-12-08): `install.sh`, `centurion-update` and both manifest
-formats are built and tested against local releases (`--from-dir`). There are
-no published releases yet: centurion and centurion-explorer do not build
-release archives, and this repository has no release workflow. See
+formats are built and tested against local releases (`--from-dir`). The
+`make` targets that build and publish releases are written
+([release/README.md](../release/README.md)) but have not been run, so there
+are no published releases yet. See
 [What is not built yet](#what-is-not-built-yet).
 
 ## Installing
@@ -164,11 +165,9 @@ and Centurion's roadmap step 4b.
 
 ## What is not built yet
 
-- **Release archives** of centurion (`centurion`, `centuriond`) and
-  centurion-explorer (a launcher plus a bundled Node.js runtime) for each
-  platform, built by a release workflow in each repository.
-- **A release workflow here** that writes `release.txt` from those releases
-  and publishes it with `install.sh`.
+- **A first real release.** The release targets
+  ([release/README.md](../release/README.md#not-yet-tried)) have not built
+  anything yet.
 - **Reading `config.toml` and `CENTURION_HOME`** in `centurion`,
   `centuriond` and Explorer, so that all three default to
   `~/.centurion/data/centurion.db`.
