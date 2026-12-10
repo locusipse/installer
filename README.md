@@ -15,7 +15,7 @@ formats are built and tested against local releases (`--from-dir`). The
 been run, so there are no published releases yet. Reading `config.toml` and
 `CENTURION_HOME` in the components, the on-demand daemon and
 `centurion self update` are not built
-([What is not built yet](docs/spec.md#what-is-not-built-yet)).
+([What is not built yet](https://github.com/locusipse/products/blob/main/utilities/installer/specs/spec.md#what-is-not-built-yet)).
 
 ## Getting started
 
@@ -30,7 +30,7 @@ centurion-update            # later: move to the latest release
 ```
 
 Until then, to try the script on a local release, see
-[the release manifest](docs/spec.md#the-release-manifest-releasetxt) and run
+[the release manifest](https://github.com/locusipse/products/blob/main/utilities/installer/specs/spec.md#the-release-manifest-releasetxt) and run
 `sh install.sh --from-dir <dir>`.
 
 ## Layout
@@ -45,8 +45,8 @@ Until then, to try the script on a local release, see
 
 | Document | What it covers |
 |---|---|
-| [Spec](docs/spec.md) | Options, layout, both manifests, `config.toml`, updating, what is not built yet |
-| [Architecture](docs/architecture.md) | How the script works, with diagrams |
-| [Decisions](docs/adr/README.md) | Why choices were made |
+| [Spec](https://github.com/locusipse/products/blob/main/utilities/installer/specs/spec.md) | Options, layout, both manifests, `config.toml`, updating, what is not built yet |
+| [Architecture](https://github.com/locusipse/products/blob/main/utilities/installer/architecture/architecture.md) | How the script works, with diagrams |
+| [Decisions](https://github.com/locusipse/products/blob/main/utilities/installer/adrs/README.md) | Why choices were made |
 | [Cutting a release](release/README.md) | Building and publishing a release: targets, pins, toolchain image |
 | [AGENTS.md](AGENTS.md) | Rules and routing for agents and people working here; read it first |
