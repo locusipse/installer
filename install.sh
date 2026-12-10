@@ -22,7 +22,7 @@
 # only reports. The release before the current one is kept, so moving back
 # needs no download; older releases are removed.
 #
-# The layout and both manifests are described in docs/spec.md. POSIX sh
+# The layout and both manifests are described in the spec. POSIX sh
 # only: no bash, jq or Python on the target machine.
 set -eu
 
