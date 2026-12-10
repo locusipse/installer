@@ -1,7 +1,7 @@
 # Cutting a release
 
 Releases are built on the owner's Apple silicon Mac with `make`, not by CI
-([ADR-0002](../docs/adr/0002-releases-are-built-locally-on-the-owners-mac.md)).
+([ADR-0002](https://github.com/locusipse/products/blob/main/utilities/installer/adrs/installer-0002-releases-are-built-locally-on-the-owners-mac.md)).
 macOS arm64 builds natively. Linux arm64 and x86_64 build in Docker
 containers from one toolchain image, and x86_64 runs under Rosetta.
 

@@ -14,11 +14,11 @@ also applies. This guide adds only what is specific to this repository.
 | If the work is about… | Read first |
 |---|---|
 | What is here, and the install command | [README.md](README.md) |
-| What the script does: options, layout, `release.txt`, `manifest.json`, `config.toml`, updating, what is not built yet | [docs/spec.md](docs/spec.md) |
-| How it works: fetch order, install and update flows, tests | [docs/architecture.md](docs/architecture.md) |
-| Why it is shaped this way | [docs/adr/README.md](docs/adr/README.md) |
+| What the script does: options, layout, `release.txt`, `manifest.json`, `config.toml`, updating, what is not built yet | [the spec](https://github.com/locusipse/products/blob/main/utilities/installer/specs/spec.md), in products |
+| How it works: fetch order, install and update flows, tests | [the architecture](https://github.com/locusipse/products/blob/main/utilities/installer/architecture/architecture.md), in products |
+| Why it is shaped this way | [the ADR index](https://github.com/locusipse/products/blob/main/utilities/installer/adrs/README.md), in products (`installer-NNNN`) |
 | Building and publishing a release: targets, pins, toolchain image, where archives go | [release/README.md](release/README.md) |
-| The on-demand daemon, idle retirement and holds | [centurion-engine ADR-0026](https://github.com/locusipse/centurion-engine/blob/master/docs/adr/0026-on-demand-daemon-and-idle-retirement.md) (not decided here) |
+| The on-demand daemon, idle retirement and holds | [centurion-engine ADR-0026](https://github.com/locusipse/products/blob/main/centurion/adrs/centurion-engine-0026-on-demand-daemon-and-idle-retirement.md) (not decided here) |
 | Why Centurion exists, for whom and in what order | [Centurion PRD](https://github.com/locusipse/products/blob/main/centurion/prd.md) (private; link, never copy) |
 | Raising a need or handing off work | [Centurion's inbox](https://github.com/locusipse/products/tree/main/centurion/inbox), per [the inbox pattern](https://github.com/locusipse/project-standards/blob/main/general/inbox.md) |
 | Git, writing and agent-guide rules | [project-standards/general](https://github.com/locusipse/project-standards/tree/main/general) |
