@@ -68,9 +68,32 @@ installation and any options it was given. The new script, not the old one,
 decides how to install the new release, so a later format change only needs
 the latest `install.sh` to read the older layout.
 
+## Building a release
+
+The `make` targets in [release/](../release/README.md) produce what
+`install.sh` consumes
+([ADR-0002](adr/0002-releases-are-built-locally-on-the-owners-mac.md)):
+
+```mermaid
+flowchart LR
+  tags["pushed tags:<br/>centurion vX, explorer vY"] --> src["source.sh<br/>fresh clones in build/src"]
+  src --> mac["build-centurion.sh<br/>on the Mac: darwin-arm64"]
+  src --> lin["build-centurion.sh in the toolchain image:<br/>linux-arm64, linux-x86_64 (Rosetta)"]
+  src --> exp["build-explorer.sh<br/>one JS build, Node.js per platform"]
+  mac --> dist["build/dist/RELEASE/*.tar.gz"]
+  lin --> dist
+  exp --> dist
+  dist --> man["manifest.sh<br/>release.txt, install.sh, SHA256SUMS"]
+  man --> pub["publish.sh (dry run unless PUBLISH=1)<br/>archives to each component's release,<br/>release.txt to the installer's"]
+```
+
 ## Tests
 
 [tests/test_install.py](../tests/test_install.py) builds fake releases in a
 temporary directory and drives `install.sh` and `centurion-update` with
-`--from-dir` and `CENTURION_PLATFORM`, so nothing is downloaded. `make check`
-runs them and `shellcheck`.
+`--from-dir` and `CENTURION_PLATFORM`, so nothing is downloaded.
+[tests/test_release.py](../tests/test_release.py) runs `manifest.sh`, the
+`publish.sh` dry run against a stub `gh` and a local git origin, and the
+Explorer launcher, without building or publishing. `make check` runs both and
+`shellcheck` over every script. The build scripts themselves are checked
+only by `shellcheck` until the first real build.
