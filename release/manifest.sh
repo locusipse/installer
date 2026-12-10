@@ -1,7 +1,7 @@
 #!/bin/sh
 # manifest.sh RELEASE DIST
 #
-# Write DIST/release.txt (format 1, docs/spec.md) for installer release
+# Write DIST/release.txt (format 1, see the spec) for installer release
 # RELEASE from the archives in DIST, named COMPONENT-VERSION-PLATFORM.tar.gz,
 # and DIST/SHA256SUMS. Each component's tag is vVERSION in its own
 # repository. Copies install.sh into DIST, so DIST is a complete release
