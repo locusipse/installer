@@ -10,28 +10,36 @@ EXPLORER_SRC = build/src/centurion-explorer-$(EXPLORER_TAG)
 LINUX_PLATFORMS := $(filter linux-%,$(PLATFORMS))
 DARWIN_PLATFORMS := $(filter darwin-%,$(PLATFORMS))
 
-.PHONY: help check test lint release-doctor toolchain-image dist-centurion \
-	dist-explorer release-manifest release-publish release need-release \
-	need-centurion-tag need-explorer-tag
+.PHONY: help check test go-check lint release-doctor toolchain-image \
+	dist-installer dist-centurion dist-explorer release-manifest \
+	release-publish release need-release need-centurion-tag need-explorer-tag
 
 help:
 	@printf '%s\n' \
-	  'make check            Lint the scripts and run the tests' \
-	  'make test             Run the tests' \
+	  'make check            The Go gate, shellcheck and the end-to-end tests' \
+	  'make go-check         gofmt, go vet, staticcheck and go test -race' \
+	  'make test             Run the end-to-end tests (builds the program)' \
 	  'make lint             Run shellcheck on every script' \
 	  '' \
 	  'Releases (release/README.md). Build and publish only on the owner'"'"'s go-ahead.' \
 	  'make release-doctor   Check this machine can build and publish; builds nothing' \
 	  'make toolchain-image  Build the Linux toolchain images (linux/arm64, linux/amd64)' \
+	  'make dist-installer   Build centurion-update for every platform: RELEASE=...' \
 	  'make dist-centurion   Build centurion archives: RELEASE=... CENTURION_TAG=v...' \
 	  'make dist-explorer    Build Explorer archives: RELEASE=... EXPLORER_TAG=v...' \
 	  'make release-manifest Write release.txt, install.sh and SHA256SUMS: RELEASE=...' \
-	  'make release          dist-centurion, dist-explorer and release-manifest' \
+	  'make release          dist-installer, dist-centurion, dist-explorer, release-manifest' \
 	  'make release-publish  Dry run of publishing RELEASE=...; PUBLISH=1 publishes' \
 	  '' \
 	  'PLATFORMS="$(PLATFORMS)" JOBS=$(JOBS)'
 
-check: lint test
+check: go-check lint test
+
+go-check:
+	test -z "$$(gofmt -l cmd internal)" || { gofmt -l cmd internal; exit 1; }
+	go vet ./...
+	go run honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION) ./...
+	go test -race -count=1 ./...
 
 test:
 	python3 -m unittest discover -s tests -v
@@ -82,10 +90,22 @@ dist-explorer: need-release need-explorer-tag
 	sh release/source.sh $(EXPLORER_REPO) $(EXPLORER_TAG) $(EXPLORER_SRC) >/dev/null
 	sh release/build-explorer.sh $(EXPLORER_SRC) $$(echo $(EXPLORER_TAG) | sed 's/^v//') $(DIST) $(PLATFORMS)
 
+# The installer program, cross-compiled for every platform without
+# containers (installer ADR 0003; project-standards go:static-build).
+dist-installer: need-release
+	mkdir -p $(DIST)
+	set -e; for p in $(PLATFORMS); do \
+	  os=$${p%%-*}; arch=$${p#*-}; \
+	  case $$arch in x86_64) arch=amd64 ;; esac; \
+	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath \
+	    -ldflags "-s -w -X main.version=$(RELEASE)" \
+	    -o $(DIST)/centurion-update-$$p ./cmd/centurion-update; \
+	done
+
 release-manifest: need-release
 	sh release/manifest.sh $(RELEASE) $(DIST)
 
-release: dist-centurion dist-explorer release-manifest
+release: dist-installer dist-centurion dist-explorer release-manifest
 
 release-publish: need-release
 	sh release/publish.sh $(RELEASE) $(DIST)

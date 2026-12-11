@@ -22,6 +22,14 @@ else
 	fail host "darwin-arm64 is built natively; run this on an Apple silicon Mac"
 fi
 
+want_go=$(awk '$1 == "toolchain" { sub(/^go/, "", $2); print $2 }' "$INSTALLER_ROOT/go.mod")
+if have go; then
+	# go.mod's toolchain line makes go fetch the pinned compiler if needed.
+	pass go "$(go version | awk '{ print $3 }'); go.mod pins go$want_go"
+else
+	fail go "not installed (brew install go); go.mod pins go$want_go"
+fi
+
 if have cmake; then
 	v=$(cmake --version | awk 'NR == 1 { print $3 }')
 	if printf '%s\n%s\n' "$HOST_CMAKE_MIN" "$v" | sort -V -C; then

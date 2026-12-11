@@ -1,8 +1,10 @@
-"""Tests for install.sh and the centurion-update script it writes.
+"""End-to-end tests for the bootstrap install.sh and the centurion-update
+program it runs.
 
-Each test builds fake releases (tar.gz archives with a bin/ directory and a
-release.txt) in a temporary directory and installs them with --from-dir, so
-nothing is downloaded. Standard library only.
+Each test builds fake releases (tar.gz archives with a bin/ directory, a
+release.txt, the program built from this tree and SHA256SUMS) in a
+temporary directory and installs them with --from-dir, so nothing is
+downloaded. Standard library only, and Go to build the program.
 """
 import hashlib
 import io
@@ -14,8 +16,11 @@ import tarfile
 import tempfile
 import unittest
 
+import program
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INSTALL = os.path.join(ROOT, "install.sh")
+LEGACY_INSTALL = os.path.join(ROOT, "tests", "legacy", "install.sh")
 PLATFORM = "testos-testarch"
 
 
@@ -51,11 +56,14 @@ class InstallTest(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp)
 
-    def release(self, name, platform=PLATFORM, corrupt=False, extra_line=None):
-        """Build a release directory for release NAME and return its path."""
+    def release(self, name, platform=PLATFORM, corrupt=False, extra_line=None,
+                version="test", legacy=False):
+        """Build a release directory for release NAME and return its path.
+        VERSION picks the build of the program it carries; LEGACY makes it a
+        release of the shell installer, with no program."""
         d = os.path.join(self.tmp, f"release-{name}")
         os.makedirs(d)
-        shutil.copy(INSTALL, os.path.join(d, "install.sh"))
+        shutil.copy(LEGACY_INSTALL if legacy else INSTALL, os.path.join(d, "install.sh"))
         lines = ["# test release", "format 1", f"release {name}"]
         components = {
             "centurion": {"centurion": f"centurion-{name}", "centuriond": f"centuriond-{name}"},
@@ -74,11 +82,18 @@ class InstallTest(unittest.TestCase):
             lines.append(extra_line)
         with open(os.path.join(d, "release.txt"), "w") as f:
             f.write("\n".join(lines) + "\n")
+        if not legacy:
+            prog = f"centurion-update-{program.host_platform()}"
+            shutil.copy(program.build(version), os.path.join(d, prog))
+            with open(os.path.join(d, "SHA256SUMS"), "w") as f:
+                for file in sorted(os.listdir(d)):
+                    if file != "SHA256SUMS":
+                        f.write(f"{sha256(os.path.join(d, file))}  {file}\n")
         return d
 
-    def run_install(self, *args, check=True):
+    def run_install(self, *args, check=True, script=INSTALL):
         result = subprocess.run(
-            ["sh", INSTALL, "--home", self.home, *args],
+            ["sh", script, "--home", self.home, *args],
             env=self.env, capture_output=True, text=True,
         )
         if check and result.returncode != 0:
@@ -232,6 +247,91 @@ class InstallTest(unittest.TestCase):
         self.run_install("--from-dir", d, "--modify-path")
         with open(os.path.join(self.tmp, "home", ".zshrc")) as f:
             self.assertEqual(f.read().count(f'export PATH="{self.home}/bin:$PATH"'), 1)
+
+    def redirect_source(self, old_dir, new_dir):
+        """Point the installed manifest's source at another release directory,
+        as if that release had been published at the same place."""
+        m = os.path.join(self.home, "manifest.json")
+        with open(m) as f:
+            text = f.read()
+        with open(m, "w") as f:
+            f.write(text.replace(old_dir, new_dir))
+
+    def write_sum(self, d, file, digest):
+        path = os.path.join(d, "SHA256SUMS")
+        with open(path) as f:
+            lines = [l for l in f.read().splitlines() if not l.endswith(f"  {file}")]
+        if digest:
+            lines.append(f"{digest}  {file}")
+        with open(path, "w") as f:
+            f.write("\n".join(lines) + "\n")
+
+    def test_bootstrap_refuses_a_program_whose_checksum_does_not_match(self):
+        d = self.release("1")
+        self.write_sum(d, f"centurion-update-{program.host_platform()}", "0" * 64)
+        result = self.run_install("--from-dir", d, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("checksum mismatch for centurion-update-", result.stderr)
+        self.assertFalse(os.path.exists(self.home))
+
+    def test_bootstrap_refuses_a_program_with_no_checksum(self):
+        d = self.release("1")
+        self.write_sum(d, f"centurion-update-{program.host_platform()}", None)
+        result = self.run_install("--from-dir", d, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("SHA256SUMS lists no centurion-update-", result.stderr)
+        self.assertFalse(os.path.exists(self.home))
+
+    def test_update_replaces_the_program_with_the_releases_copy(self):
+        d1 = self.release("1")
+        self.run_install("--from-dir", d1)
+        update = os.path.join(self.home, "bin", "centurion-update")
+        self.assertEqual(subprocess.run([update, "--version"], capture_output=True,
+                                        text=True).stdout.strip(), "test")
+        d2 = self.release("2", version="test-2")
+        self.redirect_source(d1, d2)
+
+        result = self.run_update()
+        self.assertIn("replaced centurion-update with the copy in release 2", result.stderr)
+        self.assertIn("moved from release 1 to 2", result.stderr)
+        self.assertEqual(subprocess.run([update, "--version"], capture_output=True,
+                                        text=True).stdout.strip(), "test-2")
+        self.assertEqual(self.program("centurion"), "centurion-2")
+
+    def test_a_shell_installation_is_updated_by_the_program(self):
+        d1 = self.release("1", legacy=True)
+        self.run_install("--from-dir", d1, script=LEGACY_INSTALL)
+        update = os.path.join(self.home, "bin", "centurion-update")
+        with open(update, "rb") as f:
+            self.assertTrue(f.read().startswith(b"#!/bin/sh"))
+        d2 = self.release("2")
+        self.redirect_source(d1, d2)
+
+        # The shell's centurion-update runs the new install.sh, the bootstrap.
+        result = self.run_update()
+        self.assertIn("moved from release 1 to 2", result.stderr)
+        with open(update, "rb") as f:
+            self.assertFalse(f.read().startswith(b"#!"))
+        m = self.manifest()
+        self.assertEqual((m["format"], m["release"], m["previous_release"]), (1, "2", "1"))
+        self.assertEqual(self.program("centurion"), "centurion-2")
+
+    def test_a_second_run_is_refused_while_the_lock_is_held(self):
+        import fcntl
+        self.run_install("--from-dir", self.release("1"))
+        with open(os.path.join(self.home, ".lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            result = self.run_install("--from-dir", self.release("2"), check=False)
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("another install or update is running", result.stderr)
+        self.assertEqual(self.program("centurion"), "centurion-1")
+
+    def test_staging_left_by_an_earlier_run_is_removed(self):
+        self.run_install("--from-dir", self.release("1"))
+        left = os.path.join(self.home, "versions", ".staging-2-12345")
+        os.makedirs(os.path.join(left, "centurion"))
+        self.run_install("--from-dir", self.release("2"))
+        self.assertEqual(sorted(os.listdir(os.path.join(self.home, "versions"))), ["1", "2"])
 
     def release_dir(self, name):
         return os.path.join(self.tmp, f"release-{name}")

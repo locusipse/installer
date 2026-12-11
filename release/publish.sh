@@ -5,8 +5,9 @@
 #
 #   1. each component's archives to the GitHub release of its own tag in its
 #      own repository (created if missing; the tag must already be pushed);
-#   2. release.txt and install.sh to release vRELEASE of the installer
-#      repository, created at the installer's current commit.
+#   2. release.txt, install.sh, the installer program for each platform
+#      (centurion-update-PLATFORM) and SHA256SUMS to release vRELEASE of the
+#      installer repository, created at the installer's current commit.
 #
 # A dry run unless PUBLISH=1: it reads GitHub to check what exists and prints
 # the commands that would change it. An asset that is already published with
@@ -106,8 +107,17 @@ cmp -s "$dist/install.sh" "$INSTALLER_ROOT/install.sh" ||
 git -C "$INSTALLER_ROOT" fetch --quiet origin
 [ -n "$(git -C "$INSTALLER_ROOT" branch -r --contains "$head")" ] ||
 	die "the installer's commit $head is not pushed"
+programs=""
+for p in $PLATFORMS; do
+	f="$dist/centurion-update-$p"
+	[ -f "$f" ] || die "no centurion-update-$p in $dist; run make dist-installer"
+	want=$(awk -v n="centurion-update-$p" '$2 == n { print $1 }' "$dist/SHA256SUMS")
+	[ "$(sha256 "$f")" = "$want" ] || die "centurion-update-$p does not match SHA256SUMS; rerun manifest.sh"
+	programs="$programs $f"
+done
+# shellcheck disable=SC2086
 publish_to "$INSTALLER_REPO" "v$release" "Centurion $release" "$head" \
-	"$dist/release.txt" "$dist/install.sh" "$dist/SHA256SUMS"
+	"$dist/release.txt" "$dist/install.sh" $programs "$dist/SHA256SUMS"
 
 if [ "${PUBLISH:-0}" = 1 ]; then
 	say "published release $release"
