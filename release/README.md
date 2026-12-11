@@ -15,7 +15,7 @@ run of publishing are safe at any time.
 |---|---|---|
 | centurion | its tag `vX.Y.Z` | `centurion-X.Y.Z-<platform>.tar.gz` for each platform: `bin/` (`centurion`, and `centuriond` once it exists) and on macOS `lib/` with the LLVM runtime |
 | centurion-explorer | its tag `vX.Y.Z` | `centurion-explorer-X.Y.Z-<platform>.tar.gz`: `bin/centurion-explorer`, `app/`, `node/` |
-| installer | `v<release>`, for example `v2026.12.0` | `release.txt`, `install.sh`, `SHA256SUMS`, and no binaries |
+| installer | `v<release>`, for example `v2026.12.0` | `release.txt`, `install.sh`, `centurion-update-<platform>` for each platform, and `SHA256SUMS` of all of them |
 
 An installer release is a bill of materials: `release.txt` pins each
 component's tag, file and SHA-256. A release that changes only Explorer
@@ -46,8 +46,10 @@ reuses centurion's existing tag and archives.
    make release RELEASE=2026.12.0 CENTURION_TAG=v0.2.0 EXPLORER_TAG=v0.1.0
    ```
 
-   This runs `dist-centurion`, `dist-explorer` and `release-manifest`, which
-   can also be run one by one. `PLATFORMS="darwin-arm64"` limits the
+   This runs `dist-installer`, `dist-centurion`, `dist-explorer` and
+   `release-manifest`, which can also be run one by one. `dist-installer`
+   cross-compiles the Go program for every platform on the Mac, with no
+   container, in a few seconds. `PLATFORMS="darwin-arm64"` limits the
    platforms. `JOBS=2` lowers parallelism when Docker has little memory.
 
 5. **Try it** before publishing:
@@ -81,12 +83,13 @@ reuses centurion's existing tag and archives.
 | [build-centurion.sh](build-centurion.sh) | centurion's `dist` preset for one platform. On macOS it copies the LLVM runtime into `lib/` and rewrites the load paths; on Linux it checks that the C++ runtime is linked statically |
 | [build-explorer.sh](build-explorer.sh) | Explorer's build once, then one archive per platform with the pinned Node.js |
 | [explorer-launcher.sh](explorer-launcher.sh) | `bin/centurion-explorer` in the Explorer archive |
-| [manifest.sh](manifest.sh) | `release.txt`, `install.sh` and `SHA256SUMS` from the archives |
+| [manifest.sh](manifest.sh) | `release.txt`, `install.sh` and `SHA256SUMS` from the archives and the programs; refuses a release missing the program for a platform |
 | [publish.sh](publish.sh) | The GitHub releases; a dry run unless `PUBLISH=1` |
 
 ## Not yet tried
 
-Status (2026-12-08): the build steps have not been run. The manifest,
+Status (2026-12-11): the build steps have not been run, except that the
+program cross-compiles for all three platforms. The manifest,
 publishing dry run and launcher are tested with fake archives
 ([tests/test_release.py](../tests/test_release.py)). Expect to adjust the first real
 build:

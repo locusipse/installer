@@ -4,8 +4,10 @@
 # Write DIST/release.txt (format 1, see the spec) for installer release
 # RELEASE from the archives in DIST, named COMPONENT-VERSION-PLATFORM.tar.gz,
 # and DIST/SHA256SUMS. Each component's tag is vVERSION in its own
-# repository. Copies install.sh into DIST, so DIST is a complete release
-# that `install.sh --from-dir DIST` can install.
+# repository. DIST must also hold the installer program for every platform,
+# centurion-update-PLATFORM (`make dist-installer`). Copies install.sh into
+# DIST, so DIST is a complete release that `install.sh --from-dir DIST` can
+# install.
 set -eu
 # shellcheck source=common.sh
 . "$(dirname "$0")/common.sh"
@@ -49,11 +51,16 @@ for archive in "$dist"/*.tar.gz; do
 done
 [ "$found" -gt 0 ] || die "no archives in $dist"
 
+for p in $PLATFORMS; do
+	[ -f "$dist/centurion-update-$p" ] ||
+		die "no centurion-update-$p in $dist; run make dist-installer RELEASE=$release"
+done
+
 mv "$out" "$dist/release.txt"
 cp "$INSTALLER_ROOT/install.sh" "$dist/install.sh"
 (
 	cd "$dist"
-	for f in *.tar.gz release.txt install.sh; do
+	for f in *.tar.gz centurion-update-* release.txt install.sh; do
 		printf '%s  %s\n' "$(sha256 "$f")" "$f"
 	done
 ) >"$dist/SHA256SUMS"

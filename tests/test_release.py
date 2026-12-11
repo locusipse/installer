@@ -15,6 +15,8 @@ import tempfile
 import textwrap
 import unittest
 
+import program
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 FAKE_GH = """#!/bin/sh
@@ -92,6 +94,14 @@ class ReleaseTest(unittest.TestCase):
                          ["centurion", "centuriond"])
             fake_archive(os.path.join(self.dist, f"centurion-explorer-0.1.0-{platform}.tar.gz"),
                          ["centurion-explorer"])
+            # The installer program: the real one for this machine, so the
+            # release installs; a stand-in for the others.
+            prog = os.path.join(self.dist, f"centurion-update-{platform}")
+            if platform == program.host_platform():
+                shutil.copy(program.build(), prog)
+            else:
+                with open(prog, "w") as f:
+                    f.write(f"stand-in for {platform}\n")
 
     def tearDown(self):
         shutil.rmtree(self.tmp)
@@ -125,6 +135,10 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(len(assets), 6)
         for name in ("install.sh", "SHA256SUMS"):
             self.assertTrue(os.path.exists(os.path.join(self.dist, name)))
+        with open(os.path.join(self.dist, "SHA256SUMS")) as f:
+            summed = {l.split()[1] for l in f.read().splitlines()}
+        for platform in ("darwin-arm64", "linux-arm64", "linux-x86_64"):
+            self.assertIn(f"centurion-update-{platform}", summed)
 
         # The directory is a complete release for install.sh.
         home = os.path.join(self.tmp, "home", ".centurion")
@@ -134,6 +148,12 @@ class ReleaseTest(unittest.TestCase):
                        env=env, check=True, capture_output=True)
         self.assertEqual(sorted(os.listdir(os.path.join(home, "bin"))),
                          ["centurion", "centurion-explorer", "centurion-update", "centuriond"])
+
+    def test_manifest_refuses_a_release_without_the_program(self):
+        os.unlink(os.path.join(self.dist, "centurion-update-linux-x86_64"))
+        result = self.script("manifest.sh", "2026.12.0", self.dist, check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("no centurion-update-linux-x86_64", result.stderr)
 
     def test_manifest_refuses_an_unknown_archive(self):
         fake_archive(os.path.join(self.dist, "other-1.0-linux-arm64.tar.gz"), ["other"])
@@ -150,7 +170,10 @@ class ReleaseTest(unittest.TestCase):
         self.assertTrue(any("release create v0.2.0 -R locusipse/centurion --verify-tag" in l for l in would))
         self.assertTrue(any("release create v0.1.0 -R locusipse/centurion-explorer --verify-tag" in l
                             for l in would))
-        self.assertTrue(any("release create v2026.12.0 -R locusipse/installer --target" in l for l in would))
+        installer = [l for l in would if "release create v2026.12.0 -R locusipse/installer --target" in l]
+        self.assertEqual(len(installer), 1)
+        for platform in ("darwin-arm64", "linux-arm64", "linux-x86_64"):
+            self.assertIn(f"centurion-update-{platform}", installer[0])
         # The stub saw only reads.
         for call in self.gh_calls():
             self.assertFalse(call.startswith(("release create", "release upload")), call)
