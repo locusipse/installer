@@ -24,10 +24,17 @@ LEGACY_INSTALL = os.path.join(ROOT, "tests", "legacy", "install.sh")
 PLATFORM = "testos-testarch"
 
 
-def archive(path, programs):
+def archive(path, programs, share=None):
     """Write a tar.gz holding bin/<name> for each program, each a script that
-    prints its name and the release."""
+    prints its name and the release, and share/<path> for each entry of SHARE
+    (a dict of path to text)."""
     with tarfile.open(path, "w:gz") as tar:
+        for name, text in (share or {}).items():
+            data = f"{text}\n".encode()
+            info = tarfile.TarInfo(f"share/{name}")
+            info.size = len(data)
+            info.mode = 0o644
+            tar.addfile(info, io.BytesIO(data))
         for name, text in programs.items():
             data = f"#!/bin/sh\necho {text}\n".encode()
             info = tarfile.TarInfo(f"bin/{name}")
@@ -57,10 +64,11 @@ class InstallTest(unittest.TestCase):
         shutil.rmtree(self.tmp)
 
     def release(self, name, platform=PLATFORM, corrupt=False, extra_line=None,
-                version="test", legacy=False):
+                version="test", legacy=False, share=None):
         """Build a release directory for release NAME and return its path.
         VERSION picks the build of the program it carries; LEGACY makes it a
-        release of the shell installer, with no program."""
+        release of the shell installer, with no program; SHARE gives the
+        centurion archive a share/ directory (a dict of path to text)."""
         d = os.path.join(self.tmp, f"release-{name}")
         os.makedirs(d)
         shutil.copy(LEGACY_INSTALL if legacy else INSTALL, os.path.join(d, "install.sh"))
@@ -71,7 +79,8 @@ class InstallTest(unittest.TestCase):
         }
         for component, programs in components.items():
             file = f"{component}-{name}-{platform}.tar.gz"
-            archive(os.path.join(d, file), programs)
+            archive(os.path.join(d, file), programs,
+                    share if component == "centurion" else None)
             digest = sha256(os.path.join(d, file))
             if corrupt and component == "centurion-explorer":
                 digest = "0" * 64
@@ -332,6 +341,48 @@ class InstallTest(unittest.TestCase):
         os.makedirs(os.path.join(left, "centurion"))
         self.run_install("--from-dir", self.release("2"))
         self.assertEqual(sorted(os.listdir(os.path.join(self.home, "versions"))), ["1", "2"])
+
+    def test_share_entries_are_linked_listed_and_removed_by_uninstall(self):
+        self.run_install("--from-dir", self.release(
+            "1", share={"centurion/plugins/centurion/plugin.json": "plugin 1"}))
+        link = os.path.join(self.home, "share", "centurion")
+        self.assertEqual(os.readlink(link), "../current/centurion/share/centurion")
+        with open(os.path.join(link, "plugins", "centurion", "plugin.json")) as f:
+            self.assertEqual(f.read(), "plugin 1\n")
+        self.assertEqual(
+            {c["name"]: c["share"] for c in self.manifest()["components"]},
+            {"centurion": ["centurion"], "centurion-explorer": []},
+        )
+
+        # An update moves what the link reaches; the link itself stays.
+        self.run_install("--from-dir", self.release(
+            "2", share={"centurion/plugins/centurion/plugin.json": "plugin 2"}))
+        self.assertEqual(os.readlink(link), "../current/centurion/share/centurion")
+        with open(os.path.join(link, "plugins", "centurion", "plugin.json")) as f:
+            self.assertEqual(f.read(), "plugin 2\n")
+
+        self.run_install("--uninstall")
+        self.assertEqual(sorted(os.listdir(self.home)), ["config.toml", "data"])
+
+    def test_an_archive_without_share_lists_an_empty_share(self):
+        self.run_install("--from-dir", self.release("1"))
+        self.assertFalse(os.path.exists(os.path.join(self.home, "share")))
+        for c in self.manifest()["components"]:
+            self.assertEqual(c["share"], [])
+
+    def test_a_share_entry_not_installed_here_is_never_replaced(self):
+        os.makedirs(os.path.join(self.home, "share"))
+        mine = os.path.join(self.home, "share", "centurion")
+        with open(mine, "w") as f:
+            f.write("mine\n")
+        result = self.run_install("--from-dir", self.release("1", share={"centurion/x": "x"}),
+                                  check=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("was not installed here", result.stderr)
+        self.assertFalse(os.path.lexists(os.path.join(self.home, "current")))
+        self.assertFalse(os.path.lexists(os.path.join(self.home, "bin")))
+        with open(mine) as f:
+            self.assertEqual(f.read(), "mine\n")
 
     def release_dir(self, name):
         return os.path.join(self.tmp, f"release-{name}")

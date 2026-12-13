@@ -50,15 +50,16 @@ products repository, not into this repository's docs.
   the gate.
 - **An install is a transaction.** It holds the lock on the home directory,
   removes staging left by an earlier run, and checks every archive and
-  every `bin/` name before it changes anything outside staging; a later
-  failure puts back `current`, the links and `manifest.json`. A change that
+  every `bin/` and `share/` name before it changes anything outside
+  staging; a later failure puts back `current`, the `bin/` and `share/`
+  links and `manifest.json`. A change that
   adds a step after the switch adds it to the putting back, with a test.
 - **Verify before changing.** Every archive is checked against its SHA-256
-  and unpacked before `current`, `bin/` or `manifest.json` changes. A failed
+  and unpacked before `current`, `bin/`, `share/` or `manifest.json` changes. A failed
   install leaves the previous one working.
 - **Never touch what isn't ours.** `config.toml` is written once.
-  `data/` is never written or removed. A `bin/` entry the installer did not
-  create is never replaced.
+  `data/` is never written or removed. A `bin/` or `share/` entry the
+  installer did not create is never replaced.
 - **Private until the owner says otherwise.** Every repository stays private
   until an open-source readiness audit. Downloads go through an
   authenticated `gh`; the public curl path must keep working for later, but
@@ -66,7 +67,8 @@ products repository, not into this repository's docs.
 - **The installer doesn't manage the daemon.** Lifecycle belongs to the
   engine and Centurion (engine ADR-0026).
 - **Formats are versioned.** A change to `release.txt` or `manifest.json`
-  that an older reader can't follow bumps its `format`, and the latest
+  that an older reader can't follow bumps its `format` (a new optional
+  field an older reader ignores, such as a component's `share`, does not), and the latest
   program reads every older installed layout, including installations the
   shell installer made ([tests/legacy/install.sh](tests/legacy/install.sh)
   stays as it was).

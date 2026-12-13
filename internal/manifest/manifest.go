@@ -28,6 +28,10 @@ type Component struct {
 	File    string   `json:"file"`
 	SHA256  string   `json:"sha256"`
 	Bin     []string `json:"bin"`
+	// Share lists the entries of the component's share/ directory, each
+	// linked from <home>/share (installer ADR 0004). It was added to
+	// format 1: a manifest without it reads as no entries.
+	Share []string `json:"share"`
 }
 
 // Manifest is manifest.json. Field order is the order the shell installer
@@ -76,6 +80,9 @@ func Write(home string, m Manifest) error {
 	for i := range m.Components {
 		if m.Components[i].Bin == nil {
 			m.Components[i].Bin = []string{}
+		}
+		if m.Components[i].Share == nil {
+			m.Components[i].Share = []string{}
 		}
 	}
 	data, err := json.MarshalIndent(m, "", "  ")
