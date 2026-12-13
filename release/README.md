@@ -13,7 +13,7 @@ run of publishing are safe at any time.
 
 | Repository | Release | Assets |
 |---|---|---|
-| centurion | its tag `vX.Y.Z` | `centurion-X.Y.Z-<platform>.tar.gz` for each platform: `bin/centurion` and `bin/centuriond` (the build fails without either), `share/centurion/` (Centurion's plugin, linked as `<home>/share/centurion`) and on macOS `lib/` with the LLVM runtime |
+| centurion | its tag `vX.Y.Z` | `centurion-X.Y.Z-<platform>.tar.gz` for each platform: `bin/centurion` and `bin/centuriond` (the build fails without either), `share/centurion/` (Centurion's plugin, copied by the installer to the directory `<home>/share/centurion`) and on macOS `lib/` with the LLVM runtime |
 | centurion-explorer | its tag `vX.Y.Z` | `centurion-explorer-X.Y.Z-<platform>.tar.gz`: `bin/centurion-explorer`, `app/`, `node/` |
 | installer | `v<release>`, for example `v2026.12.0` | `release.txt`, `install.sh`, `centurion-update-<platform>` for each platform, and `SHA256SUMS` of all of them |
 

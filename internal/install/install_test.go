@@ -123,11 +123,25 @@ func (f fixture) snapshot(t *testing.T) string {
 		l, _ := os.Readlink(filepath.Join(f.home, "bin", e.Name()))
 		fmt.Fprintf(&b, "bin/%s -> %s\n", e.Name(), l)
 	}
-	entries, _ = os.ReadDir(filepath.Join(f.home, "share"))
-	for _, e := range entries {
-		l, _ := os.Readlink(filepath.Join(f.home, "share", e.Name()))
-		fmt.Fprintf(&b, "share/%s -> %s\n", e.Name(), l)
-	}
+	share := filepath.Join(f.home, "share")
+	filepath.WalkDir(share, func(p string, d os.DirEntry, err error) error {
+		if err != nil || p == share {
+			return nil
+		}
+		rel, _ := filepath.Rel(f.home, p)
+		st, _ := os.Lstat(p)
+		switch {
+		case st.Mode()&os.ModeSymlink != 0:
+			l, _ := os.Readlink(p)
+			fmt.Fprintf(&b, "%s -> %s\n", rel, l)
+		case st.IsDir():
+			fmt.Fprintf(&b, "%s/ %v\n", rel, st.Mode().Perm())
+		default:
+			body, _ := os.ReadFile(p)
+			fmt.Fprintf(&b, "%s %v %q\n", rel, st.Mode().Perm(), body)
+		}
+		return nil
+	})
 	m, _ := os.ReadFile(filepath.Join(f.home, "manifest.json"))
 	b.Write(m)
 	vs, _ := os.ReadDir(filepath.Join(f.home, "versions"))
@@ -214,11 +228,6 @@ func TestStagingLeftByAnEarlierRunIsRemoved(t *testing.T) {
 }
 
 func TestFailureAfterTheSwitchPutsEverythingBack(t *testing.T) {
-	afterSwitchFails := func(t *testing.T) {
-		old := afterSwitch
-		afterSwitch = func() error { return errors.New("disk full") }
-		t.Cleanup(func() { afterSwitch = old })
-	}
 	ctx := context.Background()
 
 	t.Run("update", func(t *testing.T) {
@@ -343,18 +352,62 @@ func TestUninstallKeepsDataAndConfig(t *testing.T) {
 	}
 }
 
-func TestShareEntriesAreLinkedAndListed(t *testing.T) {
+// shareNames lists <home>/share, dot entries included.
+func (f fixture) shareNames(t *testing.T) []string {
+	t.Helper()
+	entries, _ := os.ReadDir(filepath.Join(f.home, "share"))
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+// isShareDir fails the test unless <home>/share/NAME is a directory, not a
+// link, whose plugin.json holds WANT.
+func (f fixture) isShareDir(t *testing.T, name, want string) {
+	t.Helper()
+	p := filepath.Join(f.home, "share", name)
+	st, err := os.Lstat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.IsDir() {
+		t.Fatalf("share/%s is %v, not a directory", name, st.Mode())
+	}
+	body, err := os.ReadFile(filepath.Join(p, "plugin.json"))
+	if err != nil || !strings.Contains(string(body), want) {
+		t.Fatalf("share/%s/plugin.json = %q, %v; want %q", name, body, err, want)
+	}
+}
+
+func afterSwitchFails(t *testing.T) {
+	old := afterSwitch
+	afterSwitch = func() error { return errors.New("disk full") }
+	t.Cleanup(func() { afterSwitch = old })
+}
+
+func TestShareEntriesAreCopiedAsDirectoriesAndListed(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	if _, err := f.installer(fakeRelease(t, "1", withShare("1"), nil)).Install(ctx); err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(f.home, "share", "centurion")
-	if got, err := os.Readlink(link); err != nil || got != "../current/centurion/share/centurion" {
-		t.Fatalf("share/centurion -> %q, %v", got, err)
+	f.isShareDir(t, "centurion", "plugin-1")
+	copied := filepath.Join(f.home, "share", "centurion", "plugin.json")
+	st, err := os.Lstat(copied)
+	if err != nil || st.Mode().Perm() != 0o755 {
+		t.Fatalf("plugin.json mode %v, %v; want the archive's 0755", st, err)
 	}
-	if _, err := os.Stat(filepath.Join(link, "plugin.json")); err != nil {
-		t.Fatalf("the link does not reach the entry: %v", err)
+	unpacked, err := os.Stat(filepath.Join(f.home, "versions", "1", "centurion", "share", "centurion", "plugin.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if os.SameFile(st, unpacked) {
+		t.Fatal("share/centurion/plugin.json is a hard link into versions/")
+	}
+	if got := f.shareNames(t); fmt.Sprint(got) != "[centurion]" {
+		t.Fatalf("share/ holds %v", got)
 	}
 	m, err := manifest.Read(f.home)
 	if err != nil {
@@ -376,25 +429,156 @@ func TestShareEntriesAreLinkedAndListed(t *testing.T) {
 	}
 }
 
-func TestShareLinksFollowAnUpdateAndAreDroppedWhenAReleaseHasNone(t *testing.T) {
+func TestShareEntriesAreDirectoriesThatKeepTheirPathAcrossUpdates(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	// Three updates: release 1 leaves versions/ after the second, which is
+	// what broke a marketplace recorded through a link.
+	for _, rel := range []string{"1", "2", "3"} {
+		if _, err := f.installer(fakeRelease(t, rel, withShare(rel), nil)).Install(ctx); err != nil {
+			t.Fatal(err)
+		}
+		f.isShareDir(t, "centurion", "plugin-"+rel)
+		if got := f.shareNames(t); fmt.Sprint(got) != "[centurion]" {
+			t.Fatalf("after release %s share/ holds %v", rel, got)
+		}
+	}
+}
+
+func TestShareEntriesAreDroppedWhenAReleaseHasNone(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	if _, err := f.installer(fakeRelease(t, "1", withShare("1"), nil)).Install(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.installer(fakeRelease(t, "2", standard("2"), nil)).Install(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.shareNames(t); len(got) != 0 {
+		t.Fatalf("share/ holds %v after a release with no share/", got)
+	}
+}
+
+func TestShareEntriesLeftByAnInterruptedRunAreRemoved(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	if _, err := f.installer(fakeRelease(t, "1", withShare("1"), nil)).Install(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, left := range []string{".centurion.new", ".centurion.old"} {
+		os.MkdirAll(filepath.Join(f.home, "share", left, "stale"), 0o755)
+	}
 	if _, err := f.installer(fakeRelease(t, "2", withShare("2"), nil)).Install(ctx); err != nil {
 		t.Fatal(err)
 	}
-	body, err := os.ReadFile(filepath.Join(f.home, "share", "centurion", "plugin.json"))
-	if err != nil || !strings.Contains(string(body), "plugin-2") {
-		t.Fatalf("%q %v", body, err)
+	f.isShareDir(t, "centurion", "plugin-2")
+	if got := f.shareNames(t); fmt.Sprint(got) != "[centurion]" {
+		t.Fatalf("share/ holds %v", got)
 	}
-	if _, err := f.installer(fakeRelease(t, "3", standard("3"), nil)).Install(ctx); err != nil {
-		t.Fatal(err)
+}
+
+func TestShareCopyKeepsLinksAndRefusesOtherFiles(t *testing.T) {
+	ctx := context.Background()
+	// Releases 1 and 2 are installed; release 1, kept as the previous one,
+	// is installed again from versions/1, where the test adds an entry.
+	setup := func(t *testing.T) (fixture, string) {
+		f := newFixture(t)
+		if _, err := f.installer(fakeRelease(t, "1", withShare("1"), nil)).Install(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.installer(fakeRelease(t, "2", withShare("2"), nil)).Install(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return f, filepath.Join(f.home, "versions", "1", "centurion", "share", "centurion")
 	}
-	if _, err := os.Lstat(filepath.Join(f.home, "share", "centurion")); err == nil {
-		t.Fatal("share/centurion outlived the release that shipped it")
+	again := func(f fixture) error {
+		in := f.installer(fakeRelease(t, "1", withShare("1"), nil))
+		in.Release = "1"
+		_, err := in.Install(ctx)
+		return err
 	}
+	t.Run("a link is copied as a link", func(t *testing.T) {
+		f, src := setup(t)
+		os.Symlink("plugin.json", filepath.Join(src, "alias.json"))
+		if err := again(f); err != nil {
+			t.Fatal(err)
+		}
+		f.isShareDir(t, "centurion", "plugin-1")
+		got, err := os.Readlink(filepath.Join(f.home, "share", "centurion", "alias.json"))
+		if err != nil || got != "plugin.json" {
+			t.Fatalf("alias.json -> %q, %v", got, err)
+		}
+	})
+	t.Run("a named pipe is refused before anything changes", func(t *testing.T) {
+		f, src := setup(t)
+		if err := syscall.Mkfifo(filepath.Join(src, "pipe"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		before := f.snapshot(t)
+		if err := again(f); err == nil || !strings.Contains(err.Error(), "pipe") {
+			t.Fatalf("got %v", err)
+		}
+		if after := f.snapshot(t); after != before {
+			t.Fatalf("changed:\n%s\nwas:\n%s", after, before)
+		}
+	})
+}
+
+func TestALegacyShareLinkIsReplacedByADirectory(t *testing.T) {
+	ctx := context.Background()
+	// legacy turns an installed home into one made before share/ entries
+	// were directories: share/centurion is a link into current; LISTED says
+	// whether manifest.json lists it.
+	legacy := func(t *testing.T, listed bool) fixture {
+		f := newFixture(t)
+		if _, err := f.installer(fakeRelease(t, "1", withShare("1"), nil)).Install(ctx); err != nil {
+			t.Fatal(err)
+		}
+		p := filepath.Join(f.home, "share", "centurion")
+		if err := os.RemoveAll(p); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("../current/centurion/share/centurion", p); err != nil {
+			t.Fatal(err)
+		}
+		if !listed {
+			m, err := manifest.Read(f.home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i := range m.Components {
+				m.Components[i].Share = nil
+			}
+			if err := manifest.Write(f.home, m); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return f
+	}
+	for _, listed := range []bool{true, false} {
+		t.Run(fmt.Sprintf("listed in manifest.json: %v", listed), func(t *testing.T) {
+			f := legacy(t, listed)
+			if _, err := f.installer(fakeRelease(t, "2", withShare("2"), nil)).Install(ctx); err != nil {
+				t.Fatal(err)
+			}
+			f.isShareDir(t, "centurion", "plugin-2")
+			if got := f.shareNames(t); fmt.Sprint(got) != "[centurion]" {
+				t.Fatalf("share/ holds %v", got)
+			}
+		})
+	}
+	t.Run("a failure after the switch puts the link back", func(t *testing.T) {
+		f := legacy(t, false)
+		before := f.snapshot(t)
+		afterSwitchFails(t)
+		if _, err := f.installer(fakeRelease(t, "2", withShare("2"), nil)).Install(ctx); err == nil {
+			t.Fatal("no error")
+		}
+		after := f.snapshot(t)
+		if after != before || !strings.Contains(after, "share/centurion -> ../current/centurion/share/centurion") {
+			t.Fatalf("not put back:\n%s\nwas:\n%s", after, before)
+		}
+	})
 }
 
 func TestShareClashFailsBeforeAnythingChanges(t *testing.T) {
@@ -446,16 +630,31 @@ func TestShareClashFailsBeforeAnythingChanges(t *testing.T) {
 			if _, err := os.Lstat(share); err != nil {
 				t.Errorf("the entry that was not ours is gone: %v", err)
 			}
+			if got := f.shareNames(t); fmt.Sprint(got) != "[centurion]" {
+				t.Errorf("share/ holds %v", got)
+			}
 		})
 	}
+	t.Run("a directory not in manifest.json, on update", func(t *testing.T) {
+		f := newFixture(t)
+		if _, err := f.installer(fakeRelease(t, "1", standard("1"), nil)).Install(ctx); err != nil {
+			t.Fatal(err)
+		}
+		mine := filepath.Join(f.home, "share", "centurion")
+		os.MkdirAll(mine, 0o755)
+		os.WriteFile(filepath.Join(mine, "plugin.json"), []byte("mine"), 0o644)
+		before := f.snapshot(t)
+		_, err := f.installer(fakeRelease(t, "2", withShare("2"), nil)).Install(ctx)
+		if err == nil || !strings.Contains(err.Error(), "was not installed here") {
+			t.Fatalf("got %v", err)
+		}
+		if after := f.snapshot(t); after != before {
+			t.Fatalf("changed:\n%s\nwas:\n%s", after, before)
+		}
+	})
 }
 
-func TestFailureAfterTheSwitchPutsTheShareLinksBack(t *testing.T) {
-	afterSwitchFails := func(t *testing.T) {
-		old := afterSwitch
-		afterSwitch = func() error { return errors.New("disk full") }
-		t.Cleanup(func() { afterSwitch = old })
-	}
+func TestFailureAfterTheSwitchPutsTheShareEntriesBack(t *testing.T) {
 	ctx := context.Background()
 	t.Run("update", func(t *testing.T) {
 		f := newFixture(t)
@@ -467,10 +666,25 @@ func TestFailureAfterTheSwitchPutsTheShareLinksBack(t *testing.T) {
 		if _, err := f.installer(fakeRelease(t, "2", withShare("2"), nil)).Install(ctx); err == nil {
 			t.Fatal("no error")
 		}
-		after := f.snapshot(t)
-		if after != before || !strings.Contains(after, "share/centurion -> ../current/centurion/share/centurion") {
+		if after := f.snapshot(t); after != before {
 			t.Fatalf("not put back:\n%s\nwas:\n%s", after, before)
 		}
+		f.isShareDir(t, "centurion", "plugin-1")
+	})
+	t.Run("update to a release with no share", func(t *testing.T) {
+		f := newFixture(t)
+		if _, err := f.installer(fakeRelease(t, "1", withShare("1"), nil)).Install(ctx); err != nil {
+			t.Fatal(err)
+		}
+		before := f.snapshot(t)
+		afterSwitchFails(t)
+		if _, err := f.installer(fakeRelease(t, "2", standard("2"), nil)).Install(ctx); err == nil {
+			t.Fatal("no error")
+		}
+		if after := f.snapshot(t); after != before {
+			t.Fatalf("not put back:\n%s\nwas:\n%s", after, before)
+		}
+		f.isShareDir(t, "centurion", "plugin-1")
 	})
 	t.Run("first install", func(t *testing.T) {
 		f := newFixture(t)
@@ -503,7 +717,7 @@ func TestFailureAfterTheSwitchPutsTheShareLinksBack(t *testing.T) {
 	})
 }
 
-func TestUninstallRemovesTheShareLinksAndOnlyThose(t *testing.T) {
+func TestUninstallRemovesTheShareEntriesAndOnlyThose(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	in := f.installer(fakeRelease(t, "1", withShare("1"), nil))
@@ -512,14 +726,13 @@ func TestUninstallRemovesTheShareLinksAndOnlyThose(t *testing.T) {
 	}
 	mine := filepath.Join(f.home, "share", "mine")
 	os.WriteFile(mine, []byte("x"), 0o644)
+	// What an interrupted run leaves goes too.
+	os.MkdirAll(filepath.Join(f.home, "share", ".centurion.old", "stale"), 0o755)
 	if err := in.Uninstall(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Lstat(filepath.Join(f.home, "share", "centurion")); err == nil {
-		t.Error("share/centurion was left")
-	}
-	if _, err := os.Stat(mine); err != nil {
-		t.Errorf("a file that was not ours was removed: %v", err)
+	if got := f.shareNames(t); fmt.Sprint(got) != "[mine]" {
+		t.Errorf("share/ holds %v, want only the file that was not ours", got)
 	}
 }
 

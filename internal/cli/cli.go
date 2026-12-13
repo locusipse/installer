@@ -46,8 +46,8 @@ Options:
   --from-dir DIR   read release.txt and the archives from DIR, not GitHub
   --modify-path    add DIR/bin to PATH in the shell's startup file
   --check          say whether a different release is available; change nothing
-  --uninstall      remove the programs and the share/ links; keep data/ and
-                   config.toml
+  --uninstall      remove the programs and the share/ entries; keep data/
+                   and config.toml
 
 An update first replaces this program with the copy in the release it moves
 to. Exit codes: 0 done, 1 failed (the installed release is left as it was),
