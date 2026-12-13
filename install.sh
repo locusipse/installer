@@ -17,7 +17,8 @@
 #   --from-dir DIR   read the program, release.txt and the archives from DIR
 #   --modify-path    add DIR/bin to PATH in the shell's startup file
 #   --check          say whether a different release exists; change nothing
-#   --uninstall      remove the installed programs; keep data/ and config.toml
+#   --uninstall      remove the installed programs and the share/ links; keep
+#                    data/ and config.toml
 #   -h, --help       print this help
 #
 # Pass options after `sh -s --` when piping. The program stays in
