@@ -11,13 +11,14 @@ private.
 
 ## Status
 
-Status (2026-12-11): the Go program, the bootstrap `install.sh` and both
+Status (2026-12-13): the Go program, the bootstrap `install.sh` and both
 manifest formats are built and tested against local releases
 (`--from-dir`), including updating an installation the earlier shell
-installer made. The `make` targets that build and publish releases are
-written but have not been run, so there are no published releases yet. Reading `config.toml` and
-`CENTURION_HOME` in the components, the on-demand daemon and
-`centurion self update` are not built
+installer made. An archive may carry `share/`, linked into the home's
+`share/`, and the Explorer launcher exports the database, socket, daemon
+command and idle exit from `config.toml`. The `make` targets that build and
+publish releases are written but have not been run, so there are no
+published releases yet. `centurion self update` is not built
 ([What is not built yet](https://github.com/locusipse/products/blob/main/utilities/installer/specs/spec.md#what-is-not-built-yet)).
 
 ## Getting started
@@ -42,7 +43,7 @@ Until then, to try it on a local release, see
 | Path | What it holds |
 |---|---|
 | [cmd/centurion-update/](cmd/centurion-update/main.go) | The program's entry point |
-| [internal/](internal/) | The program: `install` (the transaction), `release` (`release.txt`, `SHA256SUMS`), `manifest` (`manifest.json`), `fetch` (directory and GitHub downloads), `archive` (safe unpacking), `atomicfile`, `cli`; unit tests beside each |
+| [internal/](internal/) | The program: `install` (the transaction, linking each archive's `bin/` programs and `share/` entries into the home), `release` (`release.txt`, `SHA256SUMS`), `manifest` (`manifest.json`), `fetch` (directory and GitHub downloads), `archive` (safe unpacking), `atomicfile`, `cli`; unit tests beside each |
 | [install.sh](install.sh) | The bootstrap: downloads the program, checks its checksum, runs `centurion-update install` |
 | [release/](release/README.md) | `make` targets and scripts that build and publish a release from the owner's Mac |
 | [tests/](tests/test_install.py) | End-to-end tests of the bootstrap and the built program against fake local releases; [tests/legacy/install.sh](tests/legacy/install.sh) is the shell installer as it was, to test updating its installations |

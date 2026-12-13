@@ -66,6 +66,8 @@ for platform in "$@"; do
 	chmod 755 "$stage/bin/centurion-explorer"
 
 	archive="$out/centurion-explorer-$version-$platform.tar.gz"
-	tar -czf "$archive" -C "$stage" bin app node
+	# COPYFILE_DISABLE keeps macOS tar from adding ._ files for extended
+	# attributes: each file in bin/ would become a program on PATH.
+	COPYFILE_DISABLE=1 tar -czf "$archive" -C "$stage" bin app node
 	say "wrote $archive ($(sha256 "$archive"))"
 done

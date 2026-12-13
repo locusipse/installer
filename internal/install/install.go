@@ -2,8 +2,8 @@
 // home directory. An install is a transaction: it holds a lock on the home
 // directory, removes staging left by an earlier run, stages and verifies
 // every archive and checks every program name before it changes anything
-// outside staging, and puts back current, bin/ and manifest.json if a
-// later step fails (installer ADR 0003).
+// outside staging, and puts back current, bin/, share/ and manifest.json if
+// a later step fails (installer ADR 0003, ADR 0004).
 package install
 
 import (
@@ -129,7 +129,7 @@ func (in *Installer) Install(ctx context.Context) (Result, error) {
 	if staged != "" {
 		root = staged
 	}
-	bins, err := in.checkNames(root, assets)
+	names, err := in.checkNames(root, assets)
 	if err != nil {
 		if staged != "" {
 			os.RemoveAll(staged)
@@ -150,7 +150,7 @@ func (in *Installer) Install(ctx context.Context) (Result, error) {
 		}
 		newDir = true
 	}
-	previous, err := in.switchTo(m.Release, assets, bins, old, newDir)
+	previous, err := in.switchTo(m.Release, assets, names, old, newDir)
 	if err != nil {
 		return Result{}, err
 	}
@@ -183,8 +183,8 @@ func (in *Installer) Check(ctx context.Context) error {
 	return nil
 }
 
-// Uninstall removes the programs, versions/, current and manifest.json,
-// and keeps data/ and config.toml.
+// Uninstall removes the programs, the share/ links, versions/, current and
+// manifest.json, and keeps data/ and config.toml.
 func (in *Installer) Uninstall(ctx context.Context) error {
 	if _, err := manifest.Read(in.Home); err != nil {
 		return err
@@ -204,12 +204,16 @@ func (in *Installer) Uninstall(ctx context.Context) error {
 	if err := removeOurLinks(in.path("bin")); err != nil {
 		return err
 	}
+	if err := removeOurLinks(in.path("share")); err != nil {
+		return err
+	}
 	for _, p := range []string{in.path("bin", Program), in.path("current"), in.path("manifest.json")} {
 		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("remove %s: %w", p, err)
 		}
 	}
-	os.Remove(in.path("bin")) // only if empty
+	os.Remove(in.path("bin"))   // only if empty
+	os.Remove(in.path("share")) // only if empty
 	if err := os.RemoveAll(in.path("versions")); err != nil {
 		return fmt.Errorf("remove %s: %w", in.path("versions"), err)
 	}
@@ -386,43 +390,85 @@ func unpackFile(p, dir string) error {
 	return archive.Unpack(f, dir)
 }
 
-// checkNames lists each component's programs under root and refuses a
-// clash: centurion-update shipped by a component, one name in two
-// components, or a bin/ entry this installer did not create.
-func (in *Installer) checkNames(root string, assets []release.Asset) (map[string][]string, error) {
-	owner := map[string]string{}
-	bins := map[string][]string{}
+// names is what the components of one release put in the home: the
+// programs for bin/ and the entries for share/, by component.
+type names struct {
+	bins   map[string][]string
+	shares map[string][]string
+}
+
+// checkNames lists each component's programs and share/ entries under
+// root and refuses a clash: centurion-update shipped by a component, one
+// name in two components, or a bin/ or share/ entry this installer did not
+// create.
+func (in *Installer) checkNames(root string, assets []release.Asset) (names, error) {
+	n := names{bins: map[string][]string{}, shares: map[string][]string{}}
+	binOwner := map[string]string{}
+	shareOwner := map[string]string{}
 	for _, a := range assets {
 		dir := filepath.Join(root, a.Component, "bin")
 		entries, err := os.ReadDir(dir)
 		if err != nil {
-			return nil, fmt.Errorf("read %s: %w", dir, err)
+			return names{}, fmt.Errorf("read %s: %w", dir, err)
 		}
 		for _, e := range entries {
-			n := e.Name()
-			if _, err := os.Stat(filepath.Join(dir, n)); err != nil {
+			name := e.Name()
+			if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 				continue // a dangling link is not a program
 			}
-			if n == Program {
-				return nil, fmt.Errorf("%s ships a program named %s", a.Component, Program)
+			if name == Program {
+				return names{}, fmt.Errorf("%s ships a program named %s", a.Component, Program)
 			}
-			if other, ok := owner[n]; ok {
-				return nil, fmt.Errorf("two components ship a program named %s: %s and %s", n, other, a.Component)
+			if other, ok := binOwner[name]; ok {
+				return names{}, fmt.Errorf("two components ship a program named %s: %s and %s", name, other, a.Component)
 			}
-			owner[n] = a.Component
-			bins[a.Component] = append(bins[a.Component], n)
-			p := in.path("bin", n)
-			if _, err := os.Lstat(p); err == nil {
-				if t, err := os.Readlink(p); err != nil || !strings.HasPrefix(t, "../current/") {
-					return nil, fmt.Errorf("%s exists and was not installed here", p)
-				}
+			binOwner[name] = a.Component
+			n.bins[a.Component] = append(n.bins[a.Component], name)
+			if err := in.checkSlot(in.path("bin", name)); err != nil {
+				return names{}, err
 			}
+		}
+		sdir := filepath.Join(root, a.Component, "share")
+		entries, err = os.ReadDir(sdir)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // share/ is optional
+		}
+		if err != nil {
+			return names{}, fmt.Errorf("read %s: %w", sdir, err)
+		}
+		for _, e := range entries {
+			name := e.Name()
+			if other, ok := shareOwner[name]; ok {
+				return names{}, fmt.Errorf("two components ship a share entry named %s: %s and %s", name, other, a.Component)
+			}
+			shareOwner[name] = a.Component
+			n.shares[a.Component] = append(n.shares[a.Component], name)
+			if err := in.checkSlot(in.path("share", name)); err != nil {
+				return names{}, err
+			}
+		}
+	}
+	if len(shareOwner) > 0 {
+		if st, err := os.Stat(in.path("share")); err == nil && !st.IsDir() {
+			return names{}, fmt.Errorf("%s exists and is not a directory", in.path("share"))
 		}
 	}
 	if err := in.checkProgramSlot(); err != nil {
-		return nil, err
+		return names{}, err
 	}
-	return bins, nil
+	return n, nil
+}
+
+// checkSlot refuses an existing bin/ or share/ entry that is not one of
+// this installer's links.
+func (in *Installer) checkSlot(p string) error {
+	if _, err := os.Lstat(p); err != nil {
+		return nil
+	}
+	if t, err := os.Readlink(p); err != nil || !strings.HasPrefix(t, "../current/") {
+		return fmt.Errorf("%s exists and was not installed here", p)
+	}
+	return nil
 }
 
 // checkProgramSlot refuses a bin/centurion-update this installer did not
@@ -451,7 +497,7 @@ func (in *Installer) checkProgramSlot() error {
 // switchTo moves current, the links, the program and manifest.json to the
 // release, and puts all of it back if any step fails. It returns the
 // release kept as the previous one.
-func (in *Installer) switchTo(rel string, assets []release.Asset, bins map[string][]string, old manifest.Manifest, newDir bool) (string, error) {
+func (in *Installer) switchTo(rel string, assets []release.Asset, nm names, old manifest.Manifest, newDir bool) (string, error) {
 	cur := in.path("current")
 	binDir := in.path("bin")
 	oldTarget := ""
@@ -468,6 +514,13 @@ func (in *Installer) switchTo(rel string, assets []release.Asset, bins map[strin
 	if err != nil {
 		return "", err
 	}
+	shareDir := in.path("share")
+	oldShare, err := ourLinks(shareDir)
+	if err != nil {
+		return "", err
+	}
+	_, statErr := os.Lstat(shareDir)
+	hadShareDir := statErr == nil
 	oldManifest, mErr := os.ReadFile(in.path(manifest.Name))
 	hadManifest := mErr == nil
 
@@ -485,6 +538,13 @@ func (in *Installer) switchTo(rel string, assets []release.Asset, bins map[strin
 		errs = append(errs, removeOurLinks(binDir))
 		for n, t := range oldLinks {
 			errs = append(errs, os.Symlink(t, filepath.Join(binDir, n)))
+		}
+		errs = append(errs, removeOurLinks(shareDir))
+		for n, t := range oldShare {
+			errs = append(errs, os.Symlink(t, filepath.Join(shareDir, n)))
+		}
+		if !hadShareDir {
+			os.Remove(shareDir) // only if empty
 		}
 		if oldTarget == "" {
 			errs = append(errs, ignoreMissing(os.Remove(cur)))
@@ -509,16 +569,30 @@ func (in *Installer) switchTo(rel string, assets []release.Asset, bins map[strin
 	if err := removeOurLinks(binDir); err != nil {
 		return rollback(err)
 	}
+	if err := removeOurLinks(shareDir); err != nil {
+		return rollback(err)
+	}
 	var comps []manifest.Component
 	for _, a := range assets {
-		for _, n := range bins[a.Component] {
+		for _, n := range nm.bins[a.Component] {
 			if err := os.Symlink(filepath.Join("..", "current", a.Component, "bin", n), filepath.Join(binDir, n)); err != nil {
 				return rollback(fmt.Errorf("link %s: %w", n, err))
 			}
 		}
+		if len(nm.shares[a.Component]) > 0 {
+			if err := os.MkdirAll(shareDir, 0o755); err != nil {
+				return rollback(err)
+			}
+		}
+		for _, n := range nm.shares[a.Component] {
+			if err := os.Symlink(filepath.Join("..", "current", a.Component, "share", n), filepath.Join(shareDir, n)); err != nil {
+				return rollback(fmt.Errorf("link share/%s: %w", n, err))
+			}
+		}
 		comps = append(comps, manifest.Component{
 			Name: a.Component, Version: a.Version, Repo: a.Repo, Tag: a.Tag,
-			File: a.File, SHA256: a.SHA256, Bin: bins[a.Component],
+			File: a.File, SHA256: a.SHA256, Bin: nm.bins[a.Component],
+			Share: nm.shares[a.Component],
 		})
 	}
 	if err := afterSwitch(); err != nil {
