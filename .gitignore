@@ -1,3 +1,28 @@
 __pycache__/
 *.pyc
 build/
+
+# Operating system and editor files (git:no-generated-files)
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Python (python:gitignore)
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
+
+# Go (go:gitignore)
+/dist/
+*.test
+*.out
