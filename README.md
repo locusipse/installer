@@ -11,13 +11,14 @@ private.
 
 ## Status
 
-Status (2026-12-11): the Go program, the bootstrap `install.sh` and both
+Status (2026-12-13): the Go program, the bootstrap `install.sh` and both
 manifest formats are built and tested against local releases
 (`--from-dir`), including updating an installation the earlier shell
-installer made. The `make` targets that build and publish releases are
-written but have not been run, so there are no published releases yet. Reading `config.toml` and
-`CENTURION_HOME` in the components, the on-demand daemon and
-`centurion self update` are not built
+installer made. An archive may carry `share/`, linked into the home's
+`share/`, and the Explorer launcher exports the database, socket, daemon
+command and idle exit from `config.toml`. The `make` targets that build and
+publish releases are written but have not been run, so there are no
+published releases yet. `centurion self update` is not built
 ([What is not built yet](https://github.com/locusipse/products/blob/main/utilities/installer/specs/spec.md#what-is-not-built-yet)).
 
 ## Getting started

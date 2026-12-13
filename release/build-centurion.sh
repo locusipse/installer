@@ -3,7 +3,9 @@
 #
 # Build centurion's `dist` preset from the checkout SRC for PLATFORM and write
 # OUT/centurion-VERSION-PLATFORM.tar.gz, holding bin/ (every program the
-# build installs) and, on macOS, lib/ with the LLVM runtime it needs.
+# build installs; it must hold centurion and centuriond), share/ (the plugin,
+# share/centurion/, when the build installs one) and, on macOS, lib/ with the
+# LLVM runtime it needs.
 #
 # Runs on the macOS host for darwin-arm64, and inside the toolchain image for
 # the Linux platforms (`make dist-centurion` arranges both). JOBS bounds the
@@ -32,6 +34,10 @@ say "building with $jobs jobs"
 cmake --build "$build" --parallel "$jobs"
 cmake --install "$build" --prefix "$stage"
 [ -d "$stage/bin" ] || die "the build installed no programs"
+for program in centurion centuriond; do
+	[ -f "$stage/bin/$program" ] && [ -x "$stage/bin/$program" ] ||
+		die "the build did not install bin/$program, and the archive must carry it"
+done
 
 case $platform in
 darwin-*)
@@ -103,7 +109,10 @@ done
 
 archive="$out/centurion-$version-$platform.tar.gz"
 dirs=bin
-[ -d "$stage/lib" ] && dirs="bin lib"
+[ -d "$stage/lib" ] && dirs="$dirs lib"
+[ -d "$stage/share" ] && dirs="$dirs share"
+# COPYFILE_DISABLE keeps macOS tar from adding ._ files for extended
+# attributes: each file in bin/ would become a program on PATH.
 # shellcheck disable=SC2086
-tar -czf "$archive" -C "$stage" $dirs
+COPYFILE_DISABLE=1 tar -czf "$archive" -C "$stage" $dirs
 say "wrote $archive ($(sha256 "$archive"))"

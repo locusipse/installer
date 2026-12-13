@@ -43,6 +43,27 @@ exit 0
 """
 
 
+# A cmake that builds nothing: `--install` copies the tree FAKE_INSTALL names
+# into the prefix, the way the dist preset's install step would.
+FAKE_CMAKE = """#!/bin/sh
+while [ $# -gt 0 ]; do
+	case $1 in --prefix) prefix=$2; shift 2 ;; *) shift ;; esac
+done
+if [ -n "${prefix:-}" ]; then
+	mkdir -p "$prefix"
+	cp -R "$FAKE_INSTALL/." "$prefix/"
+fi
+exit 0
+"""
+
+# The tools the Linux branch of build-centurion.sh runs on its programs.
+FAKE_TOOL = "#!/bin/sh\nexit 0\n"
+
+# The environment variables the Explorer launcher sets.
+SETTINGS = ("PORT", "EXPLORER_CENTURION_DATABASE", "EXPLORER_SOCKET",
+            "EXPLORER_DAEMON_COMMAND", "EXPLORER_DAEMON_IDLE_EXIT")
+
+
 def fake_archive(path, programs):
     with tarfile.open(path, "w:gz") as tar:
         for name in programs:
@@ -207,36 +228,177 @@ class ReleaseTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("is not pushed", result.stderr)
 
-    def test_explorer_launcher_defaults_to_centurion_home(self):
+    def build_centurion(self, files):
+        """Run build-centurion.sh for linux-arm64 against a fake source tree
+        and a cmake whose install step puts FILES (path to text) in the
+        stage. Returns the result and the output directory."""
+        stub = os.path.join(self.tmp, "stubs")
+        os.makedirs(stub)
+        for name, text in (("cmake", FAKE_CMAKE), ("llvm-strip", FAKE_TOOL), ("readelf", FAKE_TOOL)):
+            path = os.path.join(stub, name)
+            with open(path, "w") as f:
+                f.write(text)
+            os.chmod(path, 0o755)
+        installed = os.path.join(self.tmp, "installed")
+        for path, text in files.items():
+            full = os.path.join(installed, path)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w") as f:
+                f.write(text)
+            if path.startswith("bin/"):
+                os.chmod(full, 0o755)
+        src = os.path.join(self.tmp, "src")
+        os.makedirs(src)
+        out = os.path.join(self.tmp, "out")
+        env = dict(self.env, PATH=stub + os.pathsep + self.env["PATH"], FAKE_INSTALL=installed)
+        result = subprocess.run(
+            ["sh", os.path.join(self.repo, "release", "build-centurion.sh"),
+             src, "0.2.0", "linux-arm64", out],
+            env=env, capture_output=True, text=True)
+        return result, out
+
+    def test_centurion_build_fails_without_centurion_or_centuriond(self):
+        program = "#!/bin/sh\necho ok\n"
+        for missing in ("centurion", "centuriond"):
+            with self.subTest(missing=missing):
+                shutil.rmtree(os.path.join(self.tmp, "stubs"), ignore_errors=True)
+                shutil.rmtree(os.path.join(self.tmp, "installed"), ignore_errors=True)
+                shutil.rmtree(os.path.join(self.tmp, "src"), ignore_errors=True)
+                files = {f"bin/{n}": program for n in ("centurion", "centuriond") if n != missing}
+                result, out = self.build_centurion(files)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"did not install bin/{missing}", result.stderr)
+                self.assertEqual(os.listdir(out), [])
+
+    def test_centurion_archive_carries_bin_and_share(self):
+        program = "#!/bin/sh\necho ok\n"
+        result, out = self.build_centurion({
+            "bin/centurion": program, "bin/centuriond": program,
+            "share/centurion/plugins/centurion/plugin.json": "{}\n",
+        })
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with tarfile.open(os.path.join(out, "centurion-0.2.0-linux-arm64.tar.gz")) as tar:
+            names = {n.rstrip("/") for n in tar.getnames()}
+        self.assertTrue({"bin/centurion", "bin/centuriond",
+                         "share/centurion/plugins/centurion/plugin.json"} <= names, names)
+        self.assertFalse([n for n in names if n.startswith("lib")])
+
+    def test_centurion_archive_without_share_is_bin_only(self):
+        program = "#!/bin/sh\necho ok\n"
+        result, out = self.build_centurion({"bin/centurion": program, "bin/centuriond": program})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with tarfile.open(os.path.join(out, "centurion-0.2.0-linux-arm64.tar.gz")) as tar:
+            self.assertEqual(sorted(n.rstrip("/") for n in tar.getnames()),
+                             ["bin", "bin/centurion", "bin/centuriond"])
+
+    def launcher(self):
+        """Install the launcher in a fake Explorer root whose node prints the
+        environment the launcher built, and return a link to it, as the home's
+        bin/ holds."""
         root = os.path.join(self.tmp, "explorer")
-        os.makedirs(os.path.join(root, "bin"))
-        os.makedirs(os.path.join(root, "node", "bin"))
+        os.makedirs(os.path.join(root, "bin"), exist_ok=True)
+        os.makedirs(os.path.join(root, "node", "bin"), exist_ok=True)
         launcher = os.path.join(root, "bin", "centurion-explorer")
         shutil.copy(os.path.join(ROOT, "release", "explorer-launcher.sh"), launcher)
         node = os.path.join(root, "node", "bin", "node")
         with open(node, "w") as f:
-            f.write('#!/bin/sh\necho "$PORT $EXPLORER_SOCKET $1"\n')
+            f.write("#!/bin/sh\n")
+            for name in SETTINGS:
+                f.write(f"printf '{name}=%s\\n' \"${{{name}-unset}}\"\n")
+            f.write('echo "args=$*"\n')
         os.chmod(node, 0o755)
         os.chmod(launcher, 0o755)
-        home = os.path.join(self.tmp, "chome")
-        os.makedirs(home)
-        with open(os.path.join(home, "config.toml"), "w") as f:
-            f.write(textwrap.dedent("""\
-                [daemon]
-                port = 1
-                [explorer]
-                port = 5123
-                """))
         link_dir = os.path.join(self.tmp, "linkbin")
-        os.makedirs(link_dir)
-        os.symlink(launcher, os.path.join(link_dir, "centurion-explorer"))
-        env = dict(os.environ, CENTURION_HOME=home)
-        env.pop("PORT", None)
-        env.pop("EXPLORER_SOCKET", None)
-        out = subprocess.run([os.path.join(link_dir, "centurion-explorer")], env=env,
-                             capture_output=True, text=True, check=True).stdout.split()
-        self.assertEqual(out, ["5123", f"{home}/data/centurion.db.sock",
-                               os.path.join(root, "app", "dist", "server.js")])
+        os.makedirs(link_dir, exist_ok=True)
+        link = os.path.join(link_dir, "centurion-explorer")
+        if not os.path.islink(link):
+            os.symlink(launcher, link)
+        return root, link
+
+    def run_launcher(self, home, **preset):
+        root, link = self.launcher()
+        env = dict(os.environ, CENTURION_HOME=home, **preset)
+        for name in SETTINGS:
+            if name not in preset:
+                env.pop(name, None)
+        out = subprocess.run([link, "serve"], env=env, capture_output=True, text=True,
+                             check=True).stdout.splitlines()
+        values = dict(line.split("=", 1) for line in out)
+        self.assertEqual(values.pop("args"),
+                         os.path.join(root, "app", "dist", "server.js") + " serve")
+        return values
+
+    def write_config(self, text):
+        home = os.path.join(self.tmp, "chome")
+        os.makedirs(home, exist_ok=True)
+        config = os.path.join(home, "config.toml")
+        if os.path.exists(config):
+            os.unlink(config)
+        if text is not None:
+            with open(os.path.join(home, "config.toml"), "w") as f:
+                f.write(textwrap.dedent(text))
+        return home
+
+    def test_explorer_launcher_exports_the_four_settings_from_config_toml(self):
+        home = self.write_config("""\
+            [explorer]
+            port = 5123   # not the default
+
+            [daemon] # the daemon
+            idle_exit = "90s"          # cooldown
+            database = "db/work.db"
+            port = 1
+            """)
+        self.assertEqual(self.run_launcher(home), {
+            "PORT": "5123",
+            "EXPLORER_CENTURION_DATABASE": f"{home}/db/work.db",
+            "EXPLORER_SOCKET": f"{home}/db/work.db.sock",
+            "EXPLORER_DAEMON_COMMAND": f"{home}/bin/centuriond",
+            "EXPLORER_DAEMON_IDLE_EXIT": "90s",
+        })
+
+    def test_explorer_launcher_keeps_an_absolute_database_path(self):
+        home = self.write_config('[daemon]\ndatabase = "/var/lib/c/centurion.db"\n')
+        values = self.run_launcher(home)
+        self.assertEqual(values["EXPLORER_CENTURION_DATABASE"], "/var/lib/c/centurion.db")
+        self.assertEqual(values["EXPLORER_SOCKET"], "/var/lib/c/centurion.db.sock")
+
+    def test_explorer_launcher_defaults_without_config_toml(self):
+        for text in (None, "[explorer]\n"):
+            with self.subTest(config=text):
+                home = self.write_config(text)
+                self.assertEqual(self.run_launcher(home), {
+                    "PORT": "4317",
+                    "EXPLORER_CENTURION_DATABASE": f"{home}/data/centurion.db",
+                    "EXPLORER_SOCKET": f"{home}/data/centurion.db.sock",
+                    "EXPLORER_DAEMON_COMMAND": f"{home}/bin/centuriond",
+                    "EXPLORER_DAEMON_IDLE_EXIT": "5m",
+                })
+
+    def test_explorer_launcher_keeps_what_is_already_set(self):
+        home = self.write_config("""\
+            [daemon]
+            database = "db/work.db"
+            idle_exit = "90s"
+            [explorer]
+            port = 5123
+            """)
+        preset = {
+            "PORT": "9",
+            "EXPLORER_CENTURION_DATABASE": "/p/c.db",
+            "EXPLORER_SOCKET": "/p/s.sock",
+            "EXPLORER_DAEMON_COMMAND": "/p/centuriond",
+            "EXPLORER_DAEMON_IDLE_EXIT": "1h",
+        }
+        self.assertEqual(self.run_launcher(home, **preset), preset)
+
+    def test_explorer_launcher_derives_the_socket_from_a_preset_database(self):
+        home = self.write_config('[daemon]\ndatabase = "db/work.db"\n')
+        values = self.run_launcher(home, EXPLORER_CENTURION_DATABASE="/p/c.db")
+        self.assertEqual(values["EXPLORER_SOCKET"], "/p/c.db.sock")
+        values = self.run_launcher(home, EXPLORER_SOCKET="/p/s.sock")
+        self.assertEqual(values["EXPLORER_SOCKET"], "/p/s.sock")
+        self.assertEqual(values["EXPLORER_CENTURION_DATABASE"], f"{home}/db/work.db")
 
 
 if __name__ == "__main__":
