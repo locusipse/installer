@@ -1,5 +1,6 @@
-# Linux build environment for centurion release archives: clang, libc++ and
-# libunwind from apt.llvm.org, CMake from Kitware's release, Ninja. Built for
+# Linux build environment for centurion release archives: clang, libc++,
+# libunwind, and clang-format and clang-tidy (centurion configures with them)
+# from apt.llvm.org, CMake from Kitware's release, Ninja. Built for
 # linux/arm64 and linux/amd64 by `make toolchain-image`; the pins are in
 # ../versions.env and passed as build arguments.
 ARG UBUNTU_IMAGE=ubuntu:24.04
@@ -21,6 +22,7 @@ RUN apt-get update \
  && apt-get update \
  && apt-get install -y --no-install-recommends \
       clang-${LLVM_MAJOR} clang-tools-${LLVM_MAJOR} lld-${LLVM_MAJOR} llvm-${LLVM_MAJOR} \
+      clang-format-${LLVM_MAJOR} clang-tidy-${LLVM_MAJOR} \
       libc++-${LLVM_MAJOR}-dev libc++abi-${LLVM_MAJOR}-dev libunwind-${LLVM_MAJOR}-dev \
  && rm -rf /var/lib/apt/lists/*
 
