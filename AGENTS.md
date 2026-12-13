@@ -51,15 +51,18 @@ products repository, not into this repository's docs.
 - **An install is a transaction.** It holds the lock on the home directory,
   removes staging left by an earlier run, and checks every archive and
   every `bin/` and `share/` name before it changes anything outside
-  staging; a later failure puts back `current`, the `bin/` and `share/`
-  links and `manifest.json`. A change that
-  adds a step after the switch adds it to the putting back, with a test.
+  staging (each `share/` entry is copied beside its slot as
+  `share/.<name>.new` before the switch); a later failure puts back
+  `current`, the `bin/` links, the `share/` entries and `manifest.json`.
+  A change that adds a step after the switch adds it to the putting back,
+  with a test.
 - **Verify before changing.** Every archive is checked against its SHA-256
   and unpacked before `current`, `bin/`, `share/` or `manifest.json` changes. A failed
   install leaves the previous one working.
 - **Never touch what isn't ours.** `config.toml` is written once.
   `data/` is never written or removed. A `bin/` or `share/` entry the
-  installer did not create is never replaced.
+  installer did not create is never replaced: a `share/` entry is ours
+  when `manifest.json` lists it or it is a link into `../current/`.
 - **Private until the owner says otherwise.** Every repository stays private
   until an open-source readiness audit. Downloads go through an
   authenticated `gh`; the public curl path must keep working for later, but
