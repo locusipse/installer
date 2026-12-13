@@ -81,7 +81,7 @@ reuses centurion's existing tag and archives.
 | [toolchain/Dockerfile](toolchain/Dockerfile) | The Linux toolchain image: Ubuntu 24.04, clang, libc++ and libunwind from apt.llvm.org, CMake from Kitware |
 | [source.sh](source.sh) | Clone a repository at a pushed tag, with submodules |
 | [build-centurion.sh](build-centurion.sh) | centurion's `dist` preset for one platform, installed into a stage and archived as `bin/`, `share/` (when the build installs it) and, on macOS, `lib/`. It fails when the stage lacks `bin/centurion` or `bin/centuriond`. On macOS it copies the LLVM runtime into `lib/` and rewrites the load paths; on Linux it checks that the C++ runtime is linked statically |
-| [build-explorer.sh](build-explorer.sh) | Explorer's build once, then one archive per platform with the pinned Node.js |
+| [build-explorer.sh](build-explorer.sh) | Explorer's build once, then one archive per platform with the pinned Node.js; `tar` runs with `COPYFILE_DISABLE=1` so no `._` entries are archived |
 | [explorer-launcher.sh](explorer-launcher.sh) | `bin/centurion-explorer` in the Explorer archive. From the home's `config.toml` it exports `PORT`, `EXPLORER_CENTURION_DATABASE`, `EXPLORER_SOCKET`, `EXPLORER_DAEMON_COMMAND` (`<home>/bin/centuriond`) and `EXPLORER_DAEMON_IDLE_EXIT`, each only when not already set, so Explorer reaches the same database as `centurion` and starts and holds `centuriond` ([spec](https://github.com/locusipse/products/blob/main/utilities/installer/specs/spec.md#the-explorer-launcher)) |
 | [manifest.sh](manifest.sh) | `release.txt`, `install.sh` and `SHA256SUMS` from the archives and the programs; refuses a release missing the program for a platform |
 | [publish.sh](publish.sh) | The GitHub releases; a dry run unless `PUBLISH=1` |

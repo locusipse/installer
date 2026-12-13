@@ -6,6 +6,7 @@ stub on PATH that logs its calls, and the installer repository is a copy in
 a temporary directory with a local bare repository as its origin.
 Standard library only.
 """
+import hashlib
 import io
 import os
 import shutil
@@ -290,6 +291,61 @@ class ReleaseTest(unittest.TestCase):
         with tarfile.open(os.path.join(out, "centurion-0.2.0-linux-arm64.tar.gz")) as tar:
             self.assertEqual(sorted(n.rstrip("/") for n in tar.getnames()),
                              ["bin", "bin/centurion", "bin/centuriond"])
+
+    def test_explorer_archive_has_no_appledouble_entries(self):
+        """A file with an extended attribute must not make macOS tar add a
+        ._ entry: in bin/ it would become a program on PATH."""
+        probe = os.path.join(self.tmp, "probe")
+        with open(probe, "w"):
+            pass
+        if subprocess.run(["xattr", "-w", "user.test", "1", probe],
+                          capture_output=True).returncode != 0:
+            self.skipTest("cannot set an extended attribute here")
+        stub = os.path.join(self.tmp, "stubs")
+        os.makedirs(stub)
+        npm = os.path.join(stub, "npm")
+        with open(npm, "w") as f:
+            f.write('#!/bin/sh\n[ "$1 $2" = "run build" ] && mkdir -p dist && '
+                    'echo js >dist/server.js\nexit 0\n')
+        os.chmod(npm, 0o755)
+        src = os.path.join(self.tmp, "explorer-src")
+        os.makedirs(os.path.join(src, "src"))
+        for name in ("package.json", "package-lock.json", "src/style.css"):
+            with open(os.path.join(src, name), "w") as f:
+                f.write("{}\n")
+        # A Node.js "download" in the cache, pinned in this copy's versions.env.
+        node_dir = os.path.join(self.tmp, "node-pkg", "node-v1.0.0-linux-arm64")
+        os.makedirs(os.path.join(node_dir, "bin"))
+        with open(os.path.join(node_dir, "bin", "node"), "w") as f:
+            f.write("#!/bin/sh\n")
+        with open(os.path.join(node_dir, "LICENSE"), "w") as f:
+            f.write("license\n")
+        cache = os.path.join(self.repo, "build", "cache")
+        os.makedirs(cache)
+        node_tgz = os.path.join(cache, "node-v1.0.0-linux-arm64.tar.gz")
+        with tarfile.open(node_tgz, "w:gz") as tar:
+            tar.add(os.path.join(self.tmp, "node-pkg", "node-v1.0.0-linux-arm64"),
+                    arcname="node-v1.0.0-linux-arm64")
+        with open(node_tgz, "rb") as f:
+            digest = hashlib.sha256(f.read()).hexdigest()
+        versions = os.path.join(self.repo, "release", "versions.env")
+        with open(versions, "a") as f:
+            f.write(f"NODE_VERSION=1.0.0\nNODE_SHA256_LINUX_ARM64={digest}\n")
+        # Every file the build copies gets an extended attribute.
+        for root, _, files in os.walk(src):
+            for name in files:
+                subprocess.run(["xattr", "-w", "user.test", "1", os.path.join(root, name)],
+                               check=True)
+        env = dict(self.env, PATH=stub + os.pathsep + self.env["PATH"])
+        out = os.path.join(self.tmp, "explorer-out")
+        subprocess.run(["sh", os.path.join(self.repo, "release", "build-explorer.sh"),
+                        src, "0.1.0", out, "linux-arm64"],
+                       env=env, check=True, capture_output=True, text=True)
+        with tarfile.open(os.path.join(out, "centurion-explorer-0.1.0-linux-arm64.tar.gz")) as tar:
+            names = [n.rstrip("/") for n in tar.getnames()]
+        self.assertIn("bin/centurion-explorer", names)
+        self.assertIn("app/dist/server.js", names)
+        self.assertEqual([n for n in names if "/._" in n or n.startswith("._")], [])
 
     def launcher(self):
         """Install the launcher in a fake Explorer root whose node prints the
