@@ -342,24 +342,23 @@ class InstallTest(unittest.TestCase):
         self.run_install("--from-dir", self.release("2"))
         self.assertEqual(sorted(os.listdir(os.path.join(self.home, "versions"))), ["1", "2"])
 
-    def test_share_entries_are_linked_listed_and_removed_by_uninstall(self):
-        self.run_install("--from-dir", self.release(
-            "1", share={"centurion/plugins/centurion/plugin.json": "plugin 1"}))
-        link = os.path.join(self.home, "share", "centurion")
-        self.assertEqual(os.readlink(link), "../current/centurion/share/centurion")
-        with open(os.path.join(link, "plugins", "centurion", "plugin.json")) as f:
-            self.assertEqual(f.read(), "plugin 1\n")
+    def test_share_entries_are_directories_that_keep_their_path_and_go_with_uninstall(self):
+        entry = os.path.join(self.home, "share", "centurion")
+        plugin = os.path.join(entry, "plugins", "centurion", "plugin.json")
+        # Three releases: the first leaves versions/ with the third, so a
+        # path resolved through a link into versions/ would break.
+        for name in ("1", "2", "3"):
+            self.run_install("--from-dir", self.release(
+                name, share={"centurion/plugins/centurion/plugin.json": f"plugin {name}"}))
+            self.assertTrue(os.path.isdir(entry))
+            self.assertFalse(os.path.islink(entry))
+            with open(plugin) as f:
+                self.assertEqual(f.read(), f"plugin {name}\n")
+            self.assertEqual(os.listdir(os.path.join(self.home, "share")), ["centurion"])
         self.assertEqual(
             {c["name"]: c["share"] for c in self.manifest()["components"]},
             {"centurion": ["centurion"], "centurion-explorer": []},
         )
-
-        # An update moves what the link reaches; the link itself stays.
-        self.run_install("--from-dir", self.release(
-            "2", share={"centurion/plugins/centurion/plugin.json": "plugin 2"}))
-        self.assertEqual(os.readlink(link), "../current/centurion/share/centurion")
-        with open(os.path.join(link, "plugins", "centurion", "plugin.json")) as f:
-            self.assertEqual(f.read(), "plugin 2\n")
 
         self.run_install("--uninstall")
         self.assertEqual(sorted(os.listdir(self.home)), ["config.toml", "data"])
