@@ -29,7 +29,8 @@ type Component struct {
 	SHA256  string   `json:"sha256"`
 	Bin     []string `json:"bin"`
 	// Share lists the entries of the component's share/ directory, each
-	// linked from <home>/share (installer ADR 0004). It was added to
+	// copied into <home>/share as a directory the installer owns
+	// (installer ADR 0004 as amended by change P-107). It was added to
 	// format 1: a manifest without it reads as no entries.
 	Share []string `json:"share"`
 }
