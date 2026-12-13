@@ -457,5 +457,64 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(values["EXPLORER_CENTURION_DATABASE"], f"{home}/db/work.db")
 
 
+    def make_remote_with_vendor_submodule(self):
+        """Build bare remotes under tmp/remotes: owner/lib.git, whose
+        vendor/x/ tree ships its own .gitattributes that makes a committed
+        CRLF file show as modified after checkout, and owner/app.git, which
+        has lib as a submodule. app is tagged v1.0.0. Returns the GIT_BASE."""
+        remotes = os.path.join(self.tmp, "remotes")
+        ident = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+
+        def commit_all(path, message, *paths):
+            git(path, "add", *(paths or ["-A"]))
+            git(path, *ident, "commit", "-q", "-m", message)
+
+        lib = os.path.join(self.tmp, "lib-work")
+        os.makedirs(os.path.join(lib, "vendor", "x"))
+        git(lib, "init", "-q", "-b", "main")
+        with open(os.path.join(lib, "vendor", "x", "a.txt"), "wb") as f:
+            f.write(b"one\r\ntwo\r\n")
+        commit_all(lib, "vendored file with CRLF")
+        # Added after the file, so the CRLF blob is stored as is; on checkout
+        # `text eol=crlf` makes git see the file as changed.
+        with open(os.path.join(lib, "vendor", "x", ".gitattributes"), "w") as f:
+            f.write("*.txt text eol=crlf\n")
+        # Only the attributes file is staged: `add -A` would run the new rule
+        # over the CRLF file and store it with LF.
+        commit_all(lib, "vendored attributes", "vendor/x/.gitattributes")
+        os.makedirs(os.path.join(remotes, "owner"))
+        git(self.tmp, "clone", "-q", "--bare", lib, os.path.join(remotes, "owner", "lib.git"))
+
+        app = os.path.join(self.tmp, "app-work")
+        os.makedirs(app)
+        git(app, "init", "-q", "-b", "main")
+        with open(os.path.join(app, "README"), "w") as f:
+            f.write("app\n")
+        commit_all(app, "app")
+        # The submodule is added by a local path; git refuses the file
+        # transport for submodules unless protocol.file.allow says so.
+        git(app, "-c", "protocol.file.allow=always", "submodule", "add", "-q",
+            os.path.join(remotes, "owner", "lib.git"), "extern/lib")
+        commit_all(app, "add the submodule")
+        git(app, *ident, "tag", "-a", "-m", "v1.0.0", "v1.0.0")
+        git(self.tmp, "clone", "-q", "--bare", app, os.path.join(remotes, "owner", "app.git"))
+        return "file://" + remotes + "/"
+
+    def test_source_reuses_a_checkout_whose_submodule_ships_vendor_attributes(self):
+        base = self.make_remote_with_vendor_submodule()
+        env = dict(self.env, GIT_BASE=base,
+                   GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="protocol.file.allow",
+                   GIT_CONFIG_VALUE_0="always")
+        dest = os.path.join(self.tmp, "src", "app-v1.0.0")
+        argv = ["sh", os.path.join(self.repo, "release", "source.sh"), "owner/app", "v1.0.0", dest]
+        first = subprocess.run(argv, env=env, capture_output=True, text=True)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertEqual(first.stdout.strip(), dest)
+        second = subprocess.run(argv, env=env, capture_output=True, text=True)
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertIn("reusing", second.stderr)
+        self.assertEqual(second.stdout.strip(), dest)
+
+
 if __name__ == "__main__":
     unittest.main()
