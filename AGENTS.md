@@ -15,6 +15,7 @@ also applies. This guide adds only what is specific to this repository.
 | If the work is about… | Read first |
 |---|---|
 | What is here, and the install command | [README.md](README.md) |
+| Platforms and component versions in each release | [Changelog](CHANGELOG.md) |
 | What the installer does: options, layout, `release.txt`, `manifest.json`, `config.toml`, updating, what is not built yet | [the spec](https://github.com/locusipse/products/blob/main/utilities/installer/specs/spec.md), in products |
 | How it works: fetch order, install and update flows, tests | [the architecture](https://github.com/locusipse/products/blob/main/utilities/installer/architecture/architecture.md), in products |
 | Why it is shaped this way | [the ADR index](https://github.com/locusipse/products/blob/main/utilities/installer/adrs/README.md), in products (`installer-NNNN`) |
