@@ -39,6 +39,46 @@ Until then, to try it on a local release, see
 `sh install.sh --from-dir <dir>`; the directory needs
 `centurion-update-<platform>` and `SHA256SUMS` beside `release.txt`.
 
+## Local Explorer commands
+
+Build the optional command with `make build-ctrn`. Place `build/ctrn` on PATH
+as `ctrn`. To add the Centurion shortcut, put a second copy named
+`centurion` in a separate user command directory ahead of the installation
+on PATH. Leave the original in `~/.centurion/bin`. The shortcut forwards
+other arguments to that program, respecting `CENTURION_HOME`. Forma's
+`explorer` subcommand uses `ctrn` and the invoking Forma binary.
+
+- `ctrn check` checks the Centurion installer release without applying it.
+- `ctrn update` runs the existing updater. Standalone Forma, local workspace builds and the optional ctrn command are maintained separately.
+- `centurion explorer` and `ctrn centurion explorer` open Centurion Explorer.
+- `forma explorer [project]` and `ctrn forma explorer [project]` open Forma Explorer.
+- `ctrn explorer [project]` opens both.
+
+Explorer commands print loopback URLs. Use `--no-open` before a project
+to skip the browser or `--port N` to select a port for one product.
+Repeat a command to reopen the same session. A conflicting listener or
+different project requires another port. No login job is created.
+
+Optional settings live in `~/.config/ctrn/config.json`. Use absolute paths.
+The following example uses the current Centurion Explorer workspace build
+with Node on PATH. Omit `centurionServer` to use the packaged launcher.
+The installed server and viewer must support idle shutdown.
+
+```json
+{
+  "centurionServer": "/path/to/centurion-explorer/dist/server.js",
+  "centurionPort": 4319,
+  "formaProject": "/path/to/project",
+  "formaPort": 7457
+}
+```
+
+The default ports are 4317 and 7457. An explicit Forma path takes priority
+over a graph in the working directory or its ancestors, then the fallback
+project. A local server override uses the default Centurion home data files.
+For a custom database, set `EXPLORER_CENTURION_DATABASE` and the matching
+`EXPLORER_CENTURION_STORE`.
+
 ## Layout
 
 | Path | What it holds |
