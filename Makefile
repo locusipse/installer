@@ -109,3 +109,9 @@ release: dist-installer dist-centurion dist-explorer release-manifest
 
 release-publish: need-release
 	sh release/publish.sh $(RELEASE) $(DIST)
+
+# Keep the optional entry point outside the release-managed Centurion tree.
+.PHONY: build-ctrn
+build-ctrn:
+	mkdir -p build
+	CGO_ENABLED=0 go build -trimpath -o build/ctrn ./cmd/ctrn
