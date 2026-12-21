@@ -15,9 +15,12 @@ import (
 )
 
 const help = `Usage:
+  ctrn install-local --forma FILE --explorer DIR   Install prebuilt local tools
   ctrn ps                                    List managed services without waking them
   ctrn stop (--all|explorer|centurion|forma) [--force]
   ctrn centurion [args...]                   Forward to the Centurion CLI
+  ctrn forma projects [list | add NAME DIR | default NAME | remove NAME]
+  ctrn forma --project NAME COMMAND          Run Forma from a registered directory
   ctrn forma [args...]                       Forward to the Forma CLI
   ctrn cli [args...]                         Forward even reserved subcommands
   ctrn check [update options]                 Check the installer release without applying it
@@ -26,6 +29,7 @@ const help = `Usage:
   ctrn forma explorer [--port N] [project]    Open Forma Explorer
   ctrn explorer [project]                     Open both Explorers
 
+Use --project NAME instead of a Forma path for a registered project.
 Use --no-open to print the URLs without opening a browser.
 The servers run on loopback and exit after five idle minutes.
 `
@@ -68,10 +72,28 @@ func run(name string, args []string) error {
 		fmt.Print(help)
 		return nil
 	}
-	dir := filepath.Join(user, ".config", "ctrn")
+	dir := filepath.Join(home, "run", "ctrn")
+	config := filepath.Join(home, "ctrn.json")
+	tools := filepath.Join(home, "tools", "current")
+	// Existing standalone installations can still manage their sessions.
+	if _, err := os.Stat(tools); os.IsNotExist(err) {
+		if _, err := os.Stat(config); os.IsNotExist(err) && home == filepath.Join(user, ".centurion") {
+			legacy := filepath.Join(user, ".config", "ctrn")
+			if _, err := os.Stat(legacy); err == nil {
+				dir = legacy
+				config = filepath.Join(legacy, "config.json")
+			}
+		}
+	}
 	product := args[0]
 	args = args[1:]
 	switch product {
+	case "install-local":
+		self, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		return installLocal(user, home, self, args)
 	case "ps", "stop":
 		return manage(dir, filepath.Join(bin, "centurion"), product, args)
 	case "cli", "centurion-cli":
@@ -85,8 +107,18 @@ func run(name string, args []string) error {
 			}
 			args = append([]string{"--check"}, args...)
 		}
+		// Older updaters suggest adding the private bin directory to PATH.
+		// Make it available to the updater process only.
+		if _, err := os.Stat(tools); err == nil {
+			if err := os.Setenv("PATH", bin+":"+os.Getenv("PATH")); err != nil {
+				return err
+			}
+		}
 		return replace(filepath.Join(bin, "centurion-update"), args)
 	case "centurion", "forma":
+		if product == "forma" && len(args) > 0 && args[0] == "projects" {
+			return projects(home, args[1:])
+		}
 		if len(args) == 0 || args[0] != "explorer" {
 			if product == "centurion" {
 				return replace(filepath.Join(bin, "centurion"), args)
@@ -94,6 +126,19 @@ func run(name string, args []string) error {
 			program, err := formaBinary(bin)
 			if err != nil {
 				return err
+			}
+			if len(args) > 0 && args[0] == "--project" {
+				if len(args) < 3 || args[1] == "" {
+					return errors.New("usage: ctrn forma --project NAME COMMAND")
+				}
+				dir, err := selectProject(home, args[1], "", "")
+				if err != nil {
+					return err
+				}
+				if err = os.Chdir(dir); err != nil {
+					return err
+				}
+				args = args[2:]
 			}
 			return replace(program, args)
 		}
@@ -103,6 +148,7 @@ func run(name string, args []string) error {
 		return fmt.Errorf("unknown command %q (try ctrn --help)", product)
 	}
 	fs := flag.NewFlagSet("explorer", flag.ContinueOnError)
+	projectName := fs.String("project", "", "registered Forma project")
 	noOpen := fs.Bool("no-open", false, "print the URL without opening the browser")
 	port := fs.Int("port", 0, "override the port for one Explorer")
 	if err := fs.Parse(args); err != nil {
@@ -111,14 +157,14 @@ func run(name string, args []string) error {
 		}
 		return err
 	}
-	if fs.NArg() > 1 || (product == "centurion" && fs.NArg() > 0) || *port < 0 || *port > 65535 || (product == "explorer" && *port != 0) {
+	if fs.NArg() > 1 || (product == "centurion" && (fs.NArg() > 0 || *projectName != "")) || *port < 0 || *port > 65535 || (product == "explorer" && *port != 0) {
 		return errors.New("invalid project or port (try ctrn --help)")
 	}
 	cfg := settings{CenturionPort: 4317, FormaPort: 7457}
-	data, err := os.ReadFile(filepath.Join(dir, "config.json"))
+	data, err := os.ReadFile(config)
 	if err == nil {
 		if err = json.Unmarshal(data, &cfg); err != nil {
-			return fmt.Errorf("config.json: %w", err)
+			return fmt.Errorf("%s: %w", config, err)
 		}
 	} else if !os.IsNotExist(err) {
 		return err
@@ -131,10 +177,21 @@ func run(name string, args []string) error {
 		}
 	}
 	var apps []app
+	managed := false
+	if cfg.CenturionServer == "" {
+		if _, err := os.Lstat(tools); !os.IsNotExist(err) {
+			managed = true
+			cfg.CenturionServer = filepath.Join(tools, "explorer", "dist", "server.js")
+		}
+	}
 	if product != "forma" {
 		c := exec.Command(filepath.Join(bin, "centurion-explorer"))
 		if cfg.CenturionServer != "" {
-			c = exec.Command("node", cfg.CenturionServer)
+			node := "node"
+			if managed {
+				node = nodePath(home)
+			}
+			c = exec.Command(node, cfg.CenturionServer)
 			c.Dir = filepath.Dir(filepath.Dir(cfg.CenturionServer))
 		}
 		c.Env = append(os.Environ(), "CENTURION_HOME="+home, "PORT="+strconv.Itoa(cfg.CenturionPort), "PATH="+bin+":"+os.Getenv("PATH"))
@@ -160,7 +217,7 @@ func run(name string, args []string) error {
 		apps = append(apps, app{"Centurion", cfg.CenturionPort, home + "|" + cfg.CenturionServer + "|" + os.Getenv("EXPLORER_CENTURION_DATABASE") + "|" + os.Getenv("CENTURION_DATABASE"), c, "Centurion Explorer at "})
 	}
 	if product != "centurion" {
-		project, err := projectDir(fs.Arg(0), cfg.FormaProject)
+		project, err := selectProject(home, *projectName, fs.Arg(0), cfg.FormaProject)
 		if err != nil {
 			return err
 		}
@@ -183,25 +240,7 @@ func run(name string, args []string) error {
 	return errors.Join(failures...)
 }
 
-func projectDir(named, fallback string) (string, error) {
-	if named == "" {
-		wd, err := os.Getwd()
-		if err != nil {
-			return "", err
-		}
-		for d := wd; ; d = filepath.Dir(d) {
-			if nodes, _ := filepath.Glob(filepath.Join(d, "graph", "*", "node.json")); len(nodes) > 0 {
-				named = d
-				break
-			}
-			if filepath.Dir(d) == d {
-				break
-			}
-		}
-		if named == "" {
-			named = fallback
-		}
-	}
+func projectDir(named string) (string, error) {
 	if named == "" {
 		return "", errors.New("provide a Forma project folder or run inside one")
 	}
@@ -214,7 +253,7 @@ func projectDir(named, fallback string) (string, error) {
 		return "", err
 	}
 	if filepath.Base(resolved) == "graph" {
-		if nodes, _ := filepath.Glob(filepath.Join(resolved, "*", "node.json")); len(nodes) > 0 {
+		if hasGraph(filepath.Dir(resolved)) {
 			return filepath.Dir(resolved), nil
 		}
 	}
@@ -226,6 +265,10 @@ func projectDir(named, fallback string) (string, error) {
 func formaBinary(bin string) (string, error) {
 	if override := os.Getenv("CTRN_FORMA_BIN"); override != "" {
 		return exec.LookPath(override)
+	}
+	tools := filepath.Join(filepath.Dir(bin), "tools", "current")
+	if _, err := os.Lstat(tools); !os.IsNotExist(err) {
+		return exec.LookPath(filepath.Join(tools, "forma"))
 	}
 	local := filepath.Join(bin, "forma")
 	if _, err := os.Lstat(local); !os.IsNotExist(err) {
