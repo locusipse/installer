@@ -24,14 +24,14 @@ func TestProjectResolution(t *testing.T) {
 	}
 	t.Chdir(node)
 	for _, in := range []string{"", project, filepath.Join(project, "graph")} {
-		got, err := projectDir(in, base)
+		got, err := selectProject(base, "", in, base)
 		want, _ := filepath.EvalSymlinks(project)
 		if err != nil || got != want {
 			t.Fatalf("selection %q = %q, %v", in, got, err)
 		}
 	}
 	t.Chdir(base)
-	got, err := projectDir("", project)
+	got, err := selectProject(base, "", "", project)
 	want, _ := filepath.EvalSymlinks(project)
 	if err != nil || got != want {
 		t.Fatalf("default = %q, %v", got, err)
