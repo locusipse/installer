@@ -79,6 +79,18 @@ func (a app) ensure(dir, addr, url string) error {
 		}
 		return ready(url)
 	}
+	control := socketPath(dir, a.port)
+	if err := os.MkdirAll(filepath.Dir(control), 0700); err != nil {
+		return err
+	}
+	info, err := os.Lstat(filepath.Dir(control))
+	if err != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+		return errors.New("ctrn control directory must be private")
+	}
+	if err := os.Remove(control); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	a.cmd.Env = append(a.cmd.Environ(), "CTRN_CONTROL="+control)
 	log, err := os.CreateTemp(dir, "startup-")
 	if err != nil {
 		return err

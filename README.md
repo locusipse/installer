@@ -53,6 +53,37 @@ other arguments to that program, respecting `CENTURION_HOME`. Forma's
 - `centurion explorer` and `ctrn centurion explorer` open Centurion Explorer.
 - `forma explorer [project]` and `ctrn forma explorer [project]` open Forma Explorer.
 - `ctrn explorer [project]` opens both.
+- `ctrn centurion run list` forwards arguments to the installed Centurion CLI.
+  Use `ctrn cli` or `ctrn centurion-cli` for unconditional forwarding, including
+  commands that share a name with a shortcut.
+- `ctrn forma lint` forwards to Forma. The command uses `CTRN_FORMA_BIN`
+  when set, then `$CENTURION_HOME/bin/forma`, then a standalone Forma on PATH.
+
+### Inspect and stop local services
+
+`ctrn ps` lists the daemon for the selected database and the Explorers launched
+by ctrn, including custom ports. The countdown shows when the service can
+exit if it stays idle. Status uses the daemon's join-only status command and
+private Unix sockets under `~/.config/ctrn/control`. It makes no HTTP requests,
+starts no services and leaves the countdown alone. Older Explorer builds
+without control sockets must be updated and relaunched to use these commands.
+
+| Command | Stops |
+| --- | --- |
+| `ctrn stop forma` | Forma Explorer |
+| `ctrn stop explorer` | Both Explorers, leaving the daemon running |
+| `ctrn stop centurion` | Centurion Explorer and the selected daemon |
+| `ctrn stop --all` | Both Explorers and the selected daemon |
+
+The daemon is selected using `EXPLORER_CENTURION_DATABASE` when set,
+otherwise the Centurion CLI defaults apply. Use the same environment as at
+launch. An idle daemon can still have a workflow waiting for input. Before
+stopping a daemon, ctrn checks for unfinished runs, active work, timers,
+requests and holds. It refuses an unsafe or unknown state. Append `--force`
+to `stop centurion` or `stop --all` only if you intend to interrupt work.
+The final status check and stop are separate CLI calls. Avoid submitting
+new work during shutdown. Forwarded CLI commands such as `ctrn cli serve stop`
+use the CLI's own behavior and bypass these checks.
 
 Explorer commands print loopback URLs. Use `--no-open` before a project
 to skip the browser or `--port N` to select a port for one product.

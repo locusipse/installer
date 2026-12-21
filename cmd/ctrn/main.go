@@ -15,6 +15,11 @@ import (
 )
 
 const help = `Usage:
+  ctrn ps                                    List managed services without waking them
+  ctrn stop (--all|explorer|centurion|forma) [--force]
+  ctrn centurion [args...]                   Forward to the Centurion CLI
+  ctrn forma [args...]                       Forward to the Forma CLI
+  ctrn cli [args...]                         Forward even reserved subcommands
   ctrn check [update options]                 Check the installer release without applying it
   ctrn update [update options]                Run centurion-update
   ctrn centurion explorer [--port N]          Open Centurion Explorer
@@ -63,9 +68,14 @@ func run(name string, args []string) error {
 		fmt.Print(help)
 		return nil
 	}
+	dir := filepath.Join(user, ".config", "ctrn")
 	product := args[0]
 	args = args[1:]
 	switch product {
+	case "ps", "stop":
+		return manage(dir, filepath.Join(bin, "centurion"), product, args)
+	case "cli", "centurion-cli":
+		return replace(filepath.Join(bin, "centurion"), args)
 	case "update", "check":
 		if product == "check" {
 			for _, a := range args {
@@ -78,7 +88,14 @@ func run(name string, args []string) error {
 		return replace(filepath.Join(bin, "centurion-update"), args)
 	case "centurion", "forma":
 		if len(args) == 0 || args[0] != "explorer" {
-			return fmt.Errorf("usage: ctrn %s explorer", product)
+			if product == "centurion" {
+				return replace(filepath.Join(bin, "centurion"), args)
+			}
+			program, err := formaBinary(bin)
+			if err != nil {
+				return err
+			}
+			return replace(program, args)
 		}
 		args = args[1:]
 	case "explorer":
@@ -97,7 +114,6 @@ func run(name string, args []string) error {
 	if fs.NArg() > 1 || (product == "centurion" && fs.NArg() > 0) || *port < 0 || *port > 65535 || (product == "explorer" && *port != 0) {
 		return errors.New("invalid project or port (try ctrn --help)")
 	}
-	dir := filepath.Join(user, ".config", "ctrn")
 	cfg := settings{CenturionPort: 4317, FormaPort: 7457}
 	data, err := os.ReadFile(filepath.Join(dir, "config.json"))
 	if err == nil {
@@ -148,9 +164,9 @@ func run(name string, args []string) error {
 		if err != nil {
 			return err
 		}
-		program := os.Getenv("CTRN_FORMA_BIN")
-		if program == "" {
-			program = "forma"
+		program, err := formaBinary(bin)
+		if err != nil {
+			return err
 		}
 		c := exec.Command(program, "serve", project, "--port", strconv.Itoa(cfg.FormaPort), "--idle-exit", "5m")
 		apps = append(apps, app{"Forma", cfg.FormaPort, project, c, "forma: serving at "})
@@ -203,4 +219,17 @@ func projectDir(named, fallback string) (string, error) {
 		}
 	}
 	return resolved, nil
+}
+
+// A direct forma explorer invocation identifies the invoking binary.
+// Prefer an installed component over a standalone Forma on PATH.
+func formaBinary(bin string) (string, error) {
+	if override := os.Getenv("CTRN_FORMA_BIN"); override != "" {
+		return exec.LookPath(override)
+	}
+	local := filepath.Join(bin, "forma")
+	if _, err := os.Lstat(local); !os.IsNotExist(err) {
+		return exec.LookPath(local)
+	}
+	return exec.LookPath("forma")
 }
