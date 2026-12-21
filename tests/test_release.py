@@ -143,6 +143,49 @@ class ReleaseTest(unittest.TestCase):
         with open(self.log) as f:
             return f.read().splitlines()
 
+    def test_forma_release_build_and_manifest(self):
+        src = os.path.join(self.tmp, "forma")
+        viewer = os.path.join(self.tmp, "viewer")
+        for folder in ("cmd", "internal/cli", "vendor", "schema"):
+            os.makedirs(os.path.join(src, folder))
+        for name in ("go.mod", "go.sum"):
+            open(os.path.join(src, name), "w").close()
+        os.makedirs(os.path.join(viewer, "dist"))
+        for name in ("index.html", "prototype.js", "private.json"):
+            with open(os.path.join(viewer, "dist", name), "w") as f:
+                f.write(name)
+        for tool, script in [("npm", "exit 0"), ("go", """
+set -e
+test "$CGO_ENABLED" = 0
+test -s internal/cli/explorer_dist/index.html
+test -s internal/cli/explorer_dist/prototype.js
+test ! -e internal/cli/explorer_dist/private.json
+while [ "$1" != -o ]; do shift; done
+echo "$GOOS-$GOARCH" > "$2"
+chmod +x "$2"
+""")]:
+            path = os.path.join(self.bin, tool)
+            with open(path, "w") as f:
+                f.write("#!/bin/sh\n" + script)
+            os.chmod(path, 0o755)
+        platforms = ("darwin-arm64", "linux-arm64", "linux-x86_64")
+        self.script("build-forma.sh", src, "v1.1", viewer, "v2.2", self.dist, *platforms)
+        self.script("manifest.sh", "2026.12.0", self.dist)
+        with open(os.path.join(self.dist, "release.txt")) as f:
+            manifest = f.read()
+        self.assertIn("forma-explorer 2.2\n", manifest)
+        for platform in platforms:
+            name = f"forma-1.1-{platform}.tar.gz"
+            self.assertIn(f"asset forma 1.1 {platform} locusipse/forma v1.1 {name} ", manifest)
+            with tarfile.open(os.path.join(self.dist, name)) as tar:
+                self.assertEqual(tar.extractfile("bin/forma").read().decode().strip(),
+                                 platform.replace("x86_64", "amd64"))
+        result = self.script("publish.sh", "2026.12.0", self.dist)
+        self.assertIn("release create v1.1 -R locusipse/forma --verify-tag", result.stderr)
+        os.unlink(os.path.join(self.dist, name))
+        result = self.script("manifest.sh", "2026.12.0", self.dist, check=False)
+        self.assertNotEqual(result.returncode, 0)
+
     def test_manifest_lists_every_archive_and_installs(self):
         self.script("manifest.sh", "2026.12.0", self.dist)
         with open(os.path.join(self.dist, "release.txt")) as f:

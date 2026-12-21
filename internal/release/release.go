@@ -26,8 +26,9 @@ type Asset struct {
 
 // Manifest is a parsed release.txt.
 type Manifest struct {
-	Release string
-	Assets  []Asset
+	FormaExplorer string // version embedded in the Forma executable
+	Release       string
+	Assets        []Asset
 }
 
 var (
@@ -65,6 +66,11 @@ func Parse(r io.Reader) (Manifest, error) {
 			if m.Release == "" && len(f) >= 2 {
 				m.Release = f[1]
 			}
+		case "forma-explorer":
+			if len(f) != 2 || !Safe(f[1]) || m.FormaExplorer != "" {
+				return Manifest{}, fmt.Errorf("invalid forma-explorer version")
+			}
+			m.FormaExplorer = f[1]
 		case "asset":
 			a, err := parseAsset(f)
 			if err != nil {
@@ -124,6 +130,11 @@ func (m Manifest) For(platform string) ([]Asset, error) {
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("release %s has nothing for %s", m.Release, platform)
+	}
+	if seen["forma"] || m.FormaExplorer != "" {
+		if !seen["centurion"] || !seen["centurion-explorer"] || !seen["forma"] || m.FormaExplorer == "" {
+			return nil, fmt.Errorf("incomplete unified release %s for %s", m.Release, platform)
+		}
 	}
 	return out, nil
 }

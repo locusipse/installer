@@ -44,13 +44,13 @@ Options:
                    else $CENTURION_HOME, else ~/.centurion)
   --release NAME   install release NAME (tag vNAME) instead of the latest
   --from-dir DIR   read release.txt and the archives from DIR, not GitHub
-  --modify-path    add DIR/bin to PATH in the shell's startup file
+  --modify-path    add the public command directory to PATH in the shell's startup file
   --check          say whether a different release is available; change nothing
   --uninstall      remove the programs and the share/ entries; keep data/
                    and config.toml
 
-An update first replaces this program with the copy in the release it moves
-to. Exit codes: 0 done, 1 failed (the installed release is left as it was),
+Unified releases update ctrn, Centurion, Forma and both Explorers together.
+Exit codes: 0 done, 1 failed (the installed release is left as it was),
 2 bad arguments, 3 another run holds the lock.
 `
 
@@ -284,6 +284,14 @@ func report(res install.Result, platform, home string, say func(string, ...any))
 
 func pathHint(home string, modify bool, say func(string, ...any)) {
 	bin := filepath.Join(home, "bin")
+	if m, err := manifest.Read(home); err == nil && m.EntrySHA != "" {
+		entry, err := install.EntryPath(home)
+		if err != nil {
+			say("locate ctrn: %v", err)
+			return
+		}
+		bin = filepath.Dir(entry)
+	}
 	for _, p := range filepath.SplitList(os.Getenv("PATH")) {
 		if p == bin {
 			return

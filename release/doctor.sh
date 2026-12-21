@@ -1,5 +1,5 @@
 #!/bin/sh
-# doctor.sh [CENTURION_TAG] [EXPLORER_TAG]
+# doctor.sh [CENTURION_TAG] [EXPLORER_TAG] [FORMA_TAG] [FORMA_EXPLORER_TAG]
 #
 # Check that this machine can build and publish a release, without building
 # anything: the macOS toolchain, Docker and the Linux toolchain images, disk,
@@ -113,7 +113,7 @@ fi
 # GitHub.
 if have gh && gh auth status >/dev/null 2>&1; then
 	pass gh "signed in"
-	for repo in "$CENTURION_REPO" "$EXPLORER_REPO" "$INSTALLER_REPO"; do
+	for repo in "$CENTURION_REPO" "$EXPLORER_REPO" "$FORMA_REPO" "$FORMA_EXPLORER_REPO" "$INSTALLER_REPO"; do
 		if gh api "repos/$repo" --jq .permissions.push 2>/dev/null | grep -qx true; then
 			pass "access $repo" "can publish releases"
 		else
@@ -143,6 +143,8 @@ check_tag() {
 }
 check_tag "$CENTURION_REPO" "${1:-}"
 check_tag "$EXPLORER_REPO" "${2:-}"
+check_tag "$FORMA_REPO" "${3:-}"
+check_tag "$FORMA_EXPLORER_REPO" "${4:-}"
 
 if [ "$fails" -gt 0 ]; then
 	printf '%s check(s) failed\n' "$fails"

@@ -755,3 +755,52 @@ func TestUninstallRemovesAnEmptyShareDirectory(t *testing.T) {
 		t.Fatalf("left %v", names)
 	}
 }
+
+func TestPublicCopyFailureRestoresAllComponents(t *testing.T) {
+	f := newFixture(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("CENTURION_HOME", f.home)
+	install := func(name string) error {
+		components := withShare(name)
+		components["forma"] = map[string]string{"forma": "forma-" + name}
+		program := []byte("program " + name)
+		dir := fakeRelease(t, name, components, program)
+		path := filepath.Join(dir, "release.txt")
+		body, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body = append(body, []byte("forma-explorer "+name+"\n")...)
+		if err = os.WriteFile(path, body, 0600); err != nil {
+			t.Fatal(err)
+		}
+		sums := sum(body) + "  release.txt\n" + sum(program) + "  " + Program + "-" + plat + "\n"
+		if err = os.WriteFile(filepath.Join(dir, "SHA256SUMS"), []byte(sums), 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, err = f.installer(dir).Install(t.Context())
+		return err
+	}
+	if err := install("1"); err != nil {
+		t.Fatal(err)
+	}
+	before := f.snapshot(t)
+	saved := copyPublic
+	t.Cleanup(func() { copyPublic = saved })
+	copyPublic = func(string, string, os.FileMode) error { return errors.New("public slot unavailable") }
+	if err := install("2"); err == nil || !strings.Contains(err.Error(), "public slot unavailable") {
+		t.Fatal(err)
+	}
+	if after := f.snapshot(t); after != before {
+		t.Fatalf("rollback mismatch: %s vs %s", before, after)
+	}
+	entry, err := EntryPath(f.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{entry, filepath.Join(f.home, "bin", Program)} {
+		if got, err := os.ReadFile(name); err != nil || string(got) != "program 1" {
+			t.Fatalf("%s: %s %v", name, got, err)
+		}
+	}
+}

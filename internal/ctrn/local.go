@@ -1,4 +1,4 @@
-package main
+package ctrn
 
 import (
 	"bytes"
@@ -28,6 +28,9 @@ func installLocal(user, home, self string, args []string) error {
 	}
 	if fs.NArg() != 0 || *forma == "" || *explorer == "" || !filepath.IsAbs(home) {
 		return errors.New("usage: ctrn install-local --forma FILE --explorer DIR (absolute CENTURION_HOME required)")
+	}
+	if released(filepath.Join(home, "bin")) {
+		return errors.New("this home uses unified releases, use ctrn update")
 	}
 	for _, file := range []string{self, *forma, filepath.Join(home, "bin", "centurion"), filepath.Join(home, "bin", "centuriond"), filepath.Join(home, "bin", "centurion-update"), nodePath(home)} {
 		st, err := os.Stat(file)

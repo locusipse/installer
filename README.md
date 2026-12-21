@@ -1,46 +1,51 @@
 # installer
 
-Installs Centurion and Centurion Explorer into `~/.centurion` from pinned
-releases with one command, and updates them with another
-(`centurion-update`). It is a Go program, `centurion-update`, that
-installs, updates and uninstalls; a short POSIX shell script, `install.sh`,
-that downloads the program and checks its checksum; their tests; and the
-`make` targets that build and publish releases from the owner's Mac. It
-holds no product code and does not manage the daemon. This repository is
-private.
+Install and update Centurion, its daemon, Centurion Explorer, Forma and
+Forma Explorer with one public command, `ctrn`. A unified release includes
+the updater in that executable. The default installation keeps a regular
+file at `~/.local/bin/ctrn` and all private programs under `~/.centurion`.
 
-## Status
+## Install and update
 
-Status (2026-12-13): the Go program, the bootstrap `install.sh` and both
-manifest formats are built and tested against local releases
-(`--from-dir`), including updating an installation the earlier shell
-installer made. An archive may carry `share/`, whose entries are copied
-into the home's `share/` as directories the installer owns, so their paths
-stay valid across updates; and the Explorer launcher exports the database,
-socket, daemon command and idle exit from `config.toml`. The `make` targets that build and
-publish releases are written but have not been run, so there are no
-published releases yet. `centurion self update` is not built
-([What is not built yet](https://github.com/locusipse/products/blob/main/utilities/installer/specs/spec.md#what-is-not-built-yet)).
-
-## Getting started
-
-Once a release is published, while the repositories are private:
+After a unified release has been published, use the bootstrap to install
+it. Run this bootstrap once if your current `ctrn` forwards updates to an
+older installer that cannot read the Forma Explorer version in the new
+manifest. Subsequent upgrades use `ctrn update`. Private releases require
+GitHub CLI authentication.
 
 ```sh
-gh auth login    # once; the repositories are private for now
+gh auth login
 gh api -H 'Accept: application/vnd.github.raw' \
   repos/locusipse/installer/contents/install.sh | sh
-"$HOME/.centurion/bin/centurion-update"  # update the base release
+export PATH="$HOME/.local/bin:$PATH"
+ctrn check
+ctrn update
 ```
 
-Until then, to try it on a local release, see
-[the release manifest](https://github.com/locusipse/products/blob/main/utilities/installer/specs/spec.md#the-release-manifest-releasetxt) and run
-`sh install.sh --from-dir <dir>`; the directory needs
-`centurion-update-<platform>` and `SHA256SUMS` beside `release.txt`.
+`ctrn check` reads the available manifest and compares component versions.
+It leaves running services, idle timers and the installed files alone.
+`ctrn update` verifies and stages the release before switching the components
+and replacing the private updater and public command. The release includes
+the CLI and daemon together, the private Node runtime with Centurion Explorer,
+and Forma Explorer embedded in Forma. The project registry, project folders,
+configuration and databases remain in place.
 
-## Centralized local installation
+Existing processes continue with their loaded code. Use `ctrn ps` and let
+them exit, or use `ctrn stop --all` when idle, then `ctrn explorer` to start
+the new versions. To select a specific unified release, use
+`ctrn update --release RELEASE`. A legacy release cannot replace a unified
+installation. For offline testing, give `--from-dir DIR` to the bootstrap
+or either command. That directory becomes the update source after installation.
 
-Use `ctrn` as the single public command. Start with a base installation of
+For the first upgrade from a local build, the installer recognizes the
+public command by comparing it to the private copy under `tools/current`.
+A release takes precedence over the previous local builds. Explicit
+development overrides still apply. An existing public file that has been
+changed independently is left in place and the update fails.
+
+## Local builds with a legacy base release
+
+For development before the first unified release, start with a base installation of
 Centurion, including the bundled Explorer Node runtime. Build Forma with
 `make build-explorer` and Centurion Explorer with `npm run build` in their
 respective checkouts. From this checkout, run
@@ -68,9 +73,10 @@ outside PATH. The installer refuses to overwrite unrelated files. Migrate
 any required ports to `~/.centurion/ctrn.json` and register your projects.
 Leave out the old `centurionServer` override to use the local installation.
 
-- `ctrn check` and `ctrn update` check and update the base release.
-  Repeat the build and install steps above to update the local tools.
-  Earlier local builds remain in the tools directory.
+Until the first unified release, repeat these steps for local build updates.
+
+## Product commands
+
 - `ctrn centurion explorer` opens Centurion Explorer.
 - `ctrn forma explorer [path]` opens Forma Explorer.
 - `ctrn explorer [path]` opens both.
@@ -150,7 +156,8 @@ For a custom database, set `EXPLORER_CENTURION_DATABASE` and the matching
 
 | Path | What it holds |
 |---|---|
-| [cmd/centurion-update/](cmd/centurion-update/main.go) | The program's entry point |
+| [cmd/centurion-update/](cmd/centurion-update/main.go) | Release entry point for the private updater and public command |
+| [internal/ctrn/](internal/ctrn/) | CLI forwarding, Explorer launch, project registry and process controls |
 | [internal/](internal/) | The program: `install` (the transaction, linking each archive's `bin/` programs into the home and copying its `share/` entries there as directories), `release` (`release.txt`, `SHA256SUMS`), `manifest` (`manifest.json`), `fetch` (directory and GitHub downloads), `archive` (safe unpacking), `atomicfile`, `cli`; unit tests beside each |
 | [install.sh](install.sh) | The bootstrap: downloads the program, checks its checksum, runs `centurion-update install` |
 | [release/](release/README.md) | `make` targets and scripts that build and publish a release from the owner's Mac |

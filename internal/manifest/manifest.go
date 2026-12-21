@@ -38,6 +38,8 @@ type Component struct {
 // Manifest is manifest.json. Field order is the order the shell installer
 // wrote, so installations made by either read the same.
 type Manifest struct {
+	EntrySHA        string      `json:"ctrn_sha256,omitempty"`
+	FormaExplorer   string      `json:"forma_explorer,omitempty"`
 	Format          int         `json:"format"`
 	Home            string      `json:"home"`
 	Release         string      `json:"release"`
