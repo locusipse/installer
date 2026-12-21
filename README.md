@@ -7,16 +7,11 @@ file at `~/.local/bin/ctrn` and all private programs under `~/.centurion`.
 
 ## Install and update
 
-After a unified release has been published, use the bootstrap to install
-it. Run this bootstrap once if your current `ctrn` forwards updates to an
-older installer that cannot read the Forma Explorer version in the new
-manifest. Subsequent upgrades use `ctrn update`. Private releases require
-GitHub CLI authentication.
+Install on Apple silicon macOS or Linux arm64 or x86_64. Downloads are public.
+The bootstrap needs curl and either shasum or sha256sum.
 
 ```sh
-gh auth login
-gh api -H 'Accept: application/vnd.github.raw' \
-  repos/locusipse/installer/contents/install.sh | sh
+curl -fsSL https://github.com/locusipse/installer/releases/latest/download/install.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
 ctrn check
 ctrn update
@@ -167,8 +162,5 @@ For a custom database, set `EXPLORER_CENTURION_DATABASE` and the matching
 
 | Document | What it covers |
 |---|---|
-| [Spec](https://github.com/locusipse/products/blob/main/utilities/installer/specs/spec.md) | Options, layout, both manifests, `config.toml`, updating, what is not built yet |
-| [Architecture](https://github.com/locusipse/products/blob/main/utilities/installer/architecture/architecture.md) | How the installer works, with diagrams |
-| [Decisions](https://github.com/locusipse/products/blob/main/utilities/installer/adrs/README.md) | Why choices were made |
 | [Cutting a release](release/README.md) | Building and publishing a release: targets, pins, toolchain image |
 | [AGENTS.md](AGENTS.md) | Rules and routing for agents and people working here; read it first |

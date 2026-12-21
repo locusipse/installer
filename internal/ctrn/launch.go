@@ -80,6 +80,9 @@ func (a app) ensure(dir, addr, url string) error {
 		return ready(url)
 	}
 	control := socketPath(dir, a.port)
+	if len(control) > 103 {
+		return errors.New("control socket path too long, use a shorter CENTURION_HOME")
+	}
 	if err := os.MkdirAll(filepath.Dir(control), 0700); err != nil {
 		return err
 	}

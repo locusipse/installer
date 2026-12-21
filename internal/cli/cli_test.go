@@ -5,6 +5,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/locusipse/installer/internal/fetch"
 )
 
 func TestRunExitCodes(t *testing.T) {
@@ -33,5 +35,20 @@ func TestRunExitCodes(t *testing.T) {
 				t.Fatalf("stdout %q stderr %q", out.String(), errb.String())
 			}
 		})
+	}
+}
+
+func TestPublicSourceIgnoresCredentials(t *testing.T) {
+	t.Setenv("GH_TOKEN", "unused")
+	t.Setenv("CENTURION_INSTALLER_REPO", "")
+	for _, install := range []bool{true, false} {
+		src, err := source(context.Background(), options{install: install}, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, ok := src.(fetch.GitHub)
+		if !ok || g.Installer != "locusipse/installer" || g.Token != "" {
+			t.Fatal("expected anonymous public release source")
+		}
 	}
 }

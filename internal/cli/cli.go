@@ -227,6 +227,9 @@ func source(ctx context.Context, o options, home string) (fetch.Source, error) {
 	if !o.install {
 		m, err := manifest.Read(home)
 		if err == nil {
+			if m.Source == "github:locusipse/installer" || strings.HasPrefix(m.Source, "dir:") {
+				return fetch.Parse(m.Source, "")
+			}
 			return fetch.Parse(m.Source, fetch.Token(ctx))
 		}
 		if !errors.Is(err, manifest.ErrNotInstalled) {
@@ -236,6 +239,9 @@ func source(ctx context.Context, o options, home string) (fetch.Source, error) {
 	repo := os.Getenv("CENTURION_INSTALLER_REPO")
 	if repo == "" {
 		repo = "locusipse/installer"
+	}
+	if repo == "locusipse/installer" {
+		return fetch.GitHub{Installer: repo}, nil
 	}
 	return fetch.GitHub{Installer: repo, Token: fetch.Token(ctx)}, nil
 }

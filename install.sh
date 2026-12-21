@@ -1,10 +1,7 @@
 #!/bin/sh
 # Install Centurion and its bundled tools into ~/.centurion.
 #
-# While the repositories are private, run it through the GitHub CLI:
-#
-#   gh api -H 'Accept: application/vnd.github.raw' \
-#     repos/locusipse/installer/contents/install.sh | sh
+#   curl -fsSL https://github.com/locusipse/installer/releases/latest/download/install.sh | sh
 #
 # This script is a bootstrap (installer ADR 0003). It works out this
 # machine's platform, downloads the installer program
@@ -136,7 +133,7 @@ fetch() {
 	if [ -n "$from_dir" ]; then
 		[ -f "$from_dir/$1" ] || die "$from_dir/$1 not found"
 		cp "$from_dir/$1" "$tmp/$1"
-	elif have_gh; then
+	elif [ "$installer_repo" != locusipse/installer ] && have_gh; then
 		if [ -n "$release" ]; then
 			gh release download "v$release" -R "$installer_repo" -p "$1" -D "$tmp" --clobber ||
 				die "could not download $1 from $installer_repo v$release"
