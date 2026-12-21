@@ -27,7 +27,13 @@ type status struct {
 }
 
 func socketPath(dir string, port int) string {
-	return filepath.Join(dir, "control", strconv.Itoa(port)+".sock")
+	// macOS allows 103 pathname bytes plus the terminating NUL. Keep
+	// existing paths for running sessions and shorten only unusable ones.
+	name := filepath.Join(dir, "control", strconv.Itoa(port)+".sock")
+	if len(name) > 103 {
+		return filepath.Join(dir, "c", strconv.Itoa(port))
+	}
+	return name
 }
 
 // Use only ctrn's private control socket. A stale session file or reused PID

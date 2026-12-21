@@ -1,7 +1,6 @@
 # Cutting a release
 
-Releases are built on the owner's Apple silicon Mac with `make`, not by CI
-([ADR-0002](https://github.com/locusipse/products/blob/main/utilities/installer/adrs/installer-0002-releases-are-built-locally-on-the-owners-mac.md)).
+Releases are built on the owner's Apple silicon Mac with `make`.
 macOS arm64 builds natively. Linux arm64 and x86_64 build in Docker
 containers from one toolchain image, and x86_64 runs under Rosetta.
 
@@ -94,7 +93,7 @@ use shell variables for the chosen tags and release number.
 | [build-forma.sh](build-forma.sh) | Build the tagged Forma Explorer, embed only the two public assets and cross-compile the vendored Forma CLI with Go. Record the viewer version for the manifest generator. |
 | [build-centurion.sh](build-centurion.sh) | centurion's `dist` preset for one platform, installed into a stage and archived as `bin/`, `share/` (when the build installs it) and, on macOS, `lib/`. It fails when the stage lacks `bin/centurion` or `bin/centuriond`. On macOS it copies the LLVM runtime into `lib/` and rewrites the load paths; on Linux it checks that the C++ runtime is linked statically |
 | [build-explorer.sh](build-explorer.sh) | Explorer's build once, then one archive per platform with the pinned Node.js; `tar` runs with `COPYFILE_DISABLE=1` so no `._` entries are archived |
-| [explorer-launcher.sh](explorer-launcher.sh) | `bin/centurion-explorer` in the Explorer archive. From the home's `config.toml` it exports `PORT`, `EXPLORER_CENTURION_DATABASE`, `EXPLORER_SOCKET`, `EXPLORER_DAEMON_COMMAND` (`<home>/bin/centuriond`) and `EXPLORER_DAEMON_IDLE_EXIT`, each only when not already set, so Explorer reaches the same database as `centurion` and starts and holds `centuriond` ([spec](https://github.com/locusipse/products/blob/main/utilities/installer/specs/spec.md#the-explorer-launcher)) |
+| [explorer-launcher.sh](explorer-launcher.sh) | `bin/centurion-explorer` in the Explorer archive. From the home's `config.toml` it exports `PORT`, `EXPLORER_CENTURION_DATABASE`, `EXPLORER_SOCKET`, `EXPLORER_DAEMON_COMMAND` (`<home>/bin/centuriond`) and `EXPLORER_DAEMON_IDLE_EXIT`, each only when not already set, so Explorer reaches the same database as `centurion` and starts and holds `centuriond` (spec) |
 | [manifest.sh](manifest.sh) | `release.txt`, `install.sh` and `SHA256SUMS` from the archives and the programs; refuses a release missing the program for a platform |
 | [publish.sh](publish.sh) | The GitHub releases; a dry run unless `PUBLISH=1` |
 

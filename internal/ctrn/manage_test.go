@@ -151,3 +151,13 @@ esac
 		t.Fatalf("unexpected result %v", err)
 	}
 }
+
+func TestControlPathLength(t *testing.T) {
+	dir := "/" + strings.Repeat("a", 92)
+	if got := socketPath(dir, 17461); len(got) > 103 || got != filepath.Join(dir, "c", "17461") {
+		t.Fatal(got)
+	}
+	if got := socketPath("/short", 17461); got != "/short/control/17461.sock" {
+		t.Fatal(got)
+	}
+}
