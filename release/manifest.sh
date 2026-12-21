@@ -30,7 +30,7 @@ for archive in "$dist"/*.tar.gz; do
 	file=${archive##*/}
 	base=${file%.tar.gz}
 	component=""
-	for c in centurion-explorer centurion; do
+	for c in centurion-explorer centurion forma; do
 		case $base in "$c"-*) component=$c; break ;; esac
 	done
 	[ -n "$component" ] || die "not a component archive: $file"
@@ -42,6 +42,7 @@ for archive in "$dist"/*.tar.gz; do
 	[ -n "$platform" ] || die "no known platform in $file"
 	version=${rest%-"$platform"}
 	case $component in
+	forma) repo=$FORMA_REPO ;;
 	centurion) repo=$CENTURION_REPO ;;
 	centurion-explorer) repo=$EXPLORER_REPO ;;
 	esac
@@ -50,6 +51,18 @@ for archive in "$dist"/*.tar.gz; do
 	found=$((found + 1))
 done
 [ "$found" -gt 0 ] || die "no archives in $dist"
+
+if grep -q '^asset forma ' "$out" || [ -f "$dist/forma-explorer.version" ]; then
+	[ -f "$dist/forma-explorer.version" ] || die "missing Forma Explorer version"
+	viewer=$(version_of "v$(cat "$dist/forma-explorer.version")")
+	printf 'forma-explorer %s\n' "$viewer" >>"$out"
+	for p in $PLATFORMS; do
+		for component in centurion centurion-explorer forma; do
+			awk -v p="$p" -v c="$component" '$1=="asset" && $2==c && $4==p {n++} END {exit n!=1}' "$out" ||
+				die "expected one $component archive for $p"
+		done
+	done
+fi
 
 for p in $PLATFORMS; do
 	[ -f "$dist/centurion-update-$p" ] ||

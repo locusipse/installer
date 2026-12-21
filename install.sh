@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install Centurion and Centurion Explorer into ~/.centurion.
+# Install Centurion and its bundled tools into ~/.centurion.
 #
 # While the repositories are private, run it through the GitHub CLI:
 #
@@ -15,7 +15,7 @@
 #   --home DIR       install here instead of $CENTURION_HOME or ~/.centurion
 #   --release NAME   install this release instead of the latest
 #   --from-dir DIR   read the program, release.txt and the archives from DIR
-#   --modify-path    add DIR/bin to PATH in the shell's startup file
+#   --modify-path    add the public command directory to PATH in the shell's startup file
 #   --check          say whether a different release exists; change nothing
 #   --uninstall      remove the installed programs and the share/ links; keep
 #                    data/ and config.toml
@@ -43,7 +43,7 @@ trap cleanup EXIT INT TERM
 
 usage() {
 	cat <<'USAGE'
-Install Centurion and Centurion Explorer into ~/.centurion.
+Install Centurion and its bundled tools into ~/.centurion.
 
   install.sh [--home DIR] [--release NAME] [--from-dir DIR] [--modify-path]
   install.sh --check [--home DIR] [--release NAME] [--from-dir DIR]
@@ -51,7 +51,7 @@ Install Centurion and Centurion Explorer into ~/.centurion.
 
 It downloads the installer program, checks its checksum and runs
 `centurion-update install` with these options. After installing, run
-DIR/bin/centurion-update to update.
+ctrn update for a unified release or DIR/bin/centurion-update for a legacy release.
 USAGE
 }
 

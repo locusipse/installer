@@ -15,6 +15,7 @@ package install
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -108,7 +109,23 @@ func (in *Installer) Install(ctx context.Context) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if in.SelfUpdate {
+	old, err := manifest.Read(in.Home)
+	if err != nil && !errors.Is(err, manifest.ErrNotInstalled) {
+		return Result{}, err
+	}
+	if old.EntrySHA != "" && m.FormaExplorer == "" {
+		return Result{}, errors.New("refusing to drop managed tools for a legacy release")
+	}
+	program := in.Self
+	if m.FormaExplorer != "" {
+		if _, err = in.entrySlot(old); err != nil {
+			return Result{}, err
+		}
+		program, err = in.fetchProgram(ctx, m.Release, tmp, true)
+		if err != nil {
+			return Result{}, err
+		}
+	} else if in.SelfUpdate {
 		replaced, err := in.updateProgram(ctx, m.Release, tmp)
 		if err != nil {
 			return Result{}, err
@@ -117,18 +134,21 @@ func (in *Installer) Install(ctx context.Context) (Result, error) {
 			return Result{}, ErrRestart
 		}
 	}
-	old, err := manifest.Read(in.Home)
-	if err != nil && !errors.Is(err, manifest.ErrNotInstalled) {
-		return Result{}, err
-	}
 	res := Result{Before: old.Release, Release: m.Release}
 
 	dest := in.path("versions", m.Release)
+	var stamp []byte
+	if m.FormaExplorer != "" {
+		stamp, _ = json.Marshal(m)
+	}
 	staged := ""
-	if _, err := os.Stat(filepath.Join(dest, ".complete")); err == nil {
+	if saved, err := os.ReadFile(filepath.Join(dest, ".complete")); err == nil {
+		if !bytes.Equal(stamp, saved) {
+			return Result{}, fmt.Errorf("cached release %s differs from manifest", m.Release)
+		}
 		in.say("release %s is already unpacked", m.Release)
 	} else {
-		staged, err = in.stage(ctx, m.Release, assets, tmp)
+		staged, err = in.stage(ctx, m.Release, assets, tmp, stamp)
 		if err != nil {
 			return Result{}, err
 		}
@@ -136,6 +156,14 @@ func (in *Installer) Install(ctx context.Context) (Result, error) {
 	root := dest
 	if staged != "" {
 		root = staged
+	}
+	if m.FormaExplorer != "" {
+		if err = validateTools(root); err != nil {
+			if staged != "" {
+				os.RemoveAll(staged)
+			}
+			return Result{}, err
+		}
 	}
 	names, err := in.checkNames(root, assets, old)
 	if err != nil {
@@ -167,7 +195,7 @@ func (in *Installer) Install(ctx context.Context) (Result, error) {
 		}
 		newDir = true
 	}
-	previous, err := in.switchTo(m.Release, assets, names, old, newDir)
+	previous, err := in.switchTo(m, assets, names, old, newDir, program, tmp)
 	if err != nil {
 		return Result{}, err
 	}
@@ -182,7 +210,7 @@ func (in *Installer) Check(ctx context.Context) error {
 		return fmt.Errorf("create a temporary directory: %w", err)
 	}
 	defer os.RemoveAll(tmp)
-	m, _, err := in.releaseManifest(ctx, tmp)
+	m, assets, err := in.releaseManifest(ctx, tmp)
 	if err != nil {
 		return err
 	}
@@ -195,8 +223,12 @@ func (in *Installer) Check(ctx context.Context) error {
 	case old.Release == m.Release:
 		in.say("release %s is installed and up to date", old.Release)
 	default:
-		in.say("release %s is available (installed: %s); run centurion-update", m.Release, old.Release)
+		in.say("release %s is available (installed: %s); run ctrn update", m.Release, old.Release)
 	}
+	if old.EntrySHA != "" && m.FormaExplorer == "" {
+		return errors.New("legacy release lacks managed tools")
+	}
+	in.reportComponents(old, m, assets)
 	return nil
 }
 
@@ -218,6 +250,15 @@ func (in *Installer) Uninstall(ctx context.Context) error {
 		sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		_ = exec.CommandContext(sctx, cli, "serve", "stop").Run()
 		cancel()
+	}
+	if old.EntrySHA != "" {
+		entry, err := in.entrySlot(old)
+		if err != nil {
+			return err
+		}
+		if err = ignoreMissing(os.Remove(entry)); err != nil {
+			return err
+		}
 	}
 	if err := removeOurLinks(in.path("bin")); err != nil {
 		return err
@@ -311,33 +352,13 @@ func (in *Installer) releaseManifest(ctx context.Context, tmp string) (release.M
 // updateProgram puts the release's own copy of this program in bin/ when it
 // differs from the running one, after checking it against SHA256SUMS.
 func (in *Installer) updateProgram(ctx context.Context, rel, tmp string) (bool, error) {
-	name := Program + "-" + in.HostPlatform
-	dir := filepath.Join(tmp, "program")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return false, err
-	}
-	sumsPath := filepath.Join(dir, "SHA256SUMS")
-	if _, err := in.Source.Fetch(ctx, in.InstallerRepo, "v"+rel, "SHA256SUMS", sumsPath); err != nil {
-		return false, err
-	}
-	data, err := os.ReadFile(sumsPath)
+	program, err := in.fetchProgram(ctx, rel, tmp, false)
 	if err != nil {
 		return false, err
 	}
-	sums, err := release.ParseSums(bytes.NewReader(data))
+	want, err := fetch.SHA256(program)
 	if err != nil {
 		return false, err
-	}
-	want, ok := sums[name]
-	if !ok {
-		return false, fmt.Errorf("release %s has no checksum for %s: refusing to run it", rel, name)
-	}
-	got, err := in.Source.Fetch(ctx, in.InstallerRepo, "v"+rel, name, filepath.Join(dir, name))
-	if err != nil {
-		return false, err
-	}
-	if got != want {
-		return false, fmt.Errorf("checksum mismatch for %s: expected %s, got %s", name, want, got)
 	}
 	self, err := fetch.SHA256(in.Self)
 	if err != nil {
@@ -352,14 +373,57 @@ func (in *Installer) updateProgram(ctx context.Context, rel, tmp string) (bool, 
 	if err := os.MkdirAll(in.path("bin"), 0o755); err != nil {
 		return false, err
 	}
-	if err := atomicfile.Copy(filepath.Join(dir, name), in.path("bin", Program), 0o755); err != nil {
+	if err := atomicfile.Copy(program, in.path("bin", Program), 0o755); err != nil {
 		return false, err
 	}
 	in.say("replaced %s with the copy in release %s", Program, rel)
 	return true, nil
 }
 
-func (in *Installer) stage(ctx context.Context, rel string, assets []release.Asset, tmp string) (string, error) {
+func (in *Installer) fetchProgram(ctx context.Context, rel, tmp string, unified bool) (string, error) {
+	name := Program + "-" + in.HostPlatform
+	dir := filepath.Join(tmp, "program")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	sumsPath := filepath.Join(dir, "SHA256SUMS")
+	if _, err := in.Source.Fetch(ctx, in.InstallerRepo, "v"+rel, "SHA256SUMS", sumsPath); err != nil {
+		return "", err
+	}
+	data, err := os.ReadFile(sumsPath)
+	if err != nil {
+		return "", err
+	}
+	sums, err := release.ParseSums(bytes.NewReader(data))
+	if err != nil {
+		return "", err
+	}
+	if unified {
+		digest, err := fetch.SHA256(filepath.Join(tmp, "release.txt"))
+		if err != nil || digest != sums["release.txt"] {
+			return "", errors.New("release.txt checksum mismatch")
+		}
+	}
+	want, ok := sums[name]
+	if !ok {
+		return "", fmt.Errorf("release %s has no checksum for %s: refusing to run it", rel, name)
+	}
+	if unified {
+		if digest, err := fetch.SHA256(in.Self); err == nil && digest == want {
+			return in.Self, nil
+		}
+	}
+	got, err := in.Source.Fetch(ctx, in.InstallerRepo, "v"+rel, name, filepath.Join(dir, name))
+	if err != nil {
+		return "", err
+	}
+	if got != want {
+		return "", fmt.Errorf("checksum mismatch for %s: expected %s, got %s", name, want, got)
+	}
+	return filepath.Join(dir, name), nil
+}
+
+func (in *Installer) stage(ctx context.Context, rel string, assets []release.Asset, tmp string, stamp []byte) (string, error) {
 	staging := in.path("versions", fmt.Sprintf(".staging-%s-%d", rel, os.Getpid()))
 	if err := os.MkdirAll(staging, 0o755); err != nil {
 		return "", fmt.Errorf("create %s: %w", staging, err)
@@ -393,7 +457,7 @@ func (in *Installer) stage(ctx context.Context, rel string, assets []release.Ass
 			return fail(fmt.Errorf("%s has no bin/ directory", a.File))
 		}
 	}
-	if err := os.WriteFile(filepath.Join(staging, ".complete"), nil, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(staging, ".complete"), stamp, 0o644); err != nil {
 		return fail(err)
 	}
 	return staging, nil
@@ -540,7 +604,8 @@ func (in *Installer) checkProgramSlot() error {
 // and each staged .<name>.new to <name>; the .old entries are removed
 // once the whole switch has succeeded. It returns the release kept as the
 // previous one.
-func (in *Installer) switchTo(rel string, assets []release.Asset, nm names, old manifest.Manifest, newDir bool) (string, error) {
+func (in *Installer) switchTo(m release.Manifest, assets []release.Asset, nm names, old manifest.Manifest, newDir bool, program, tmp string) (string, error) {
+	rel := m.Release
 	cur := in.path("current")
 	binDir := in.path("bin")
 	oldTarget := ""
@@ -640,7 +705,14 @@ func (in *Installer) switchTo(rel string, assets []release.Asset, nm names, old 
 	if err := in.writeConfig(); err != nil {
 		return rollback(err)
 	}
-	if err := in.installProgram(); err != nil {
+	var entrySHA string
+	if m.FormaExplorer != "" {
+		var e error
+		entrySHA, e = fetch.SHA256(program)
+		if e != nil {
+			return rollback(e)
+		}
+	} else if err := in.installProgram(); err != nil {
 		return rollback(err)
 	}
 	now := time.Now
@@ -648,12 +720,17 @@ func (in *Installer) switchTo(rel string, assets []release.Asset, nm names, old 
 		now = in.Now
 	}
 	err = manifest.Write(in.Home, manifest.Manifest{
-		Home: in.Home, Release: rel, PreviousRelease: previous, Platform: in.Platform,
+		EntrySHA: entrySHA, FormaExplorer: m.FormaExplorer, Home: in.Home, Release: rel, PreviousRelease: previous, Platform: in.Platform,
 		Source: in.Source.String(), InstalledAt: now().UTC().Format("2006-01-02T15:04:05Z"),
 		Components: comps,
 	})
 	if err != nil {
 		return rollback(err)
+	}
+	if m.FormaExplorer != "" {
+		if err := in.activateTools(old, program, tmp); err != nil {
+			return rollback(err)
+		}
 	}
 	// The install has succeeded; an entry left aside costs only space.
 	for _, n := range aside {

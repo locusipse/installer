@@ -15,18 +15,27 @@ run of publishing are safe at any time.
 |---|---|---|
 | centurion | its tag `vX.Y.Z` | `centurion-X.Y.Z-<platform>.tar.gz` for each platform: `bin/centurion` and `bin/centuriond` (the build fails without either), `share/centurion/` (Centurion's plugin, copied by the installer to the directory `<home>/share/centurion`) and on macOS `lib/` with the LLVM runtime |
 | centurion-explorer | its tag `vX.Y.Z` | `centurion-explorer-X.Y.Z-<platform>.tar.gz`: `bin/centurion-explorer`, `app/`, `node/` |
+| forma | its tag `vX.Y.Z` | `forma-X.Y.Z-<platform>.tar.gz` contains `bin/forma` with the tagged Forma Explorer embedded |
 | installer | `v<release>`, for example `v2026.12.0` | `release.txt`, `install.sh`, `centurion-update-<platform>` for each platform, and `SHA256SUMS` of all of them |
 
 An installer release is a bill of materials: `release.txt` pins each
-component's tag, file and SHA-256. A release that changes only Explorer
-reuses centurion's existing tag and archives.
+component's tag, file and SHA-256. A `forma-explorer VERSION` line records
+the embedded viewer version and requires all three component archives on
+each platform. A new viewer build requires a new Forma archive version.
+The installer binary also implements `ctrn`, so the command and updater
+share the installer version. The checksums cover the release manifest and
+the installer program. Legacy manifests remain readable.
+
+Use exact pushed tags for all four source repositories. The commands below
+use shell variables for the chosen tags and release number.
 
 ## Steps
 
 1. **Check the machine.** This builds nothing:
 
    ```sh
-   make release-doctor CENTURION_TAG=v0.2.0 EXPLORER_TAG=v0.1.0
+   make release-doctor CENTURION_TAG="$CENTURION_TAG" EXPLORER_TAG="$EXPLORER_TAG" \
+     FORMA_TAG="$FORMA_TAG" FORMA_EXPLORER_TAG="$FORMA_EXPLORER_TAG"
    ```
 
 2. **Tag the components** in their own repositories and push the tags. A
@@ -43,10 +52,11 @@ reuses centurion's existing tag and archives.
 4. **Build the archives** into `build/dist/<release>/`:
 
    ```sh
-   make release RELEASE=2026.12.0 CENTURION_TAG=v0.2.0 EXPLORER_TAG=v0.1.0
+   make release RELEASE="$RELEASE" CENTURION_TAG="$CENTURION_TAG" EXPLORER_TAG="$EXPLORER_TAG" \
+     FORMA_TAG="$FORMA_TAG" FORMA_EXPLORER_TAG="$FORMA_EXPLORER_TAG"
    ```
 
-   This runs `dist-installer`, `dist-centurion`, `dist-explorer` and
+   This runs `dist-installer`, `dist-centurion`, `dist-explorer`, `dist-forma` and
    `release-manifest`, which can also be run one by one. `dist-installer`
    cross-compiles the Go program for every platform on the Mac, with no
    container, in a few seconds. `PLATFORMS="darwin-arm64"` limits the
@@ -55,15 +65,16 @@ reuses centurion's existing tag and archives.
 5. **Try it** before publishing:
 
    ```sh
-   sh build/dist/2026.12.0/install.sh --from-dir "$PWD/build/dist/2026.12.0" \
-     --home /tmp/centurion-try
+   trial=$(mktemp -d)
+   HOME="$trial" sh "build/dist/$RELEASE/install.sh" --from-dir "$PWD/build/dist/$RELEASE" --home "$trial/.centurion"
+   HOME="$trial" CENTURION_HOME="$trial/.centurion" "$trial/.local/bin/ctrn" check
    ```
 
 6. **Publish.** The dry run reads GitHub and prints what it would do:
 
    ```sh
-   make release-publish RELEASE=2026.12.0             # dry run
-   make release-publish RELEASE=2026.12.0 PUBLISH=1   # publish
+   make release-publish RELEASE="$RELEASE"             # dry run
+   make release-publish RELEASE="$RELEASE" PUBLISH=1   # publish
    ```
 
    It creates each component's release at its pushed tag, or uploads the
@@ -80,6 +91,7 @@ reuses centurion's existing tag and archives.
 | [doctor.sh](doctor.sh) | `make release-doctor` |
 | [toolchain/Dockerfile](toolchain/Dockerfile) | The Linux toolchain image: Ubuntu 24.04, clang, libc++ and libunwind from apt.llvm.org, CMake from Kitware |
 | [source.sh](source.sh) | Clone a repository at a pushed tag, with submodules; reuses a clean checkout of the tag. It adds `vendor/** -text` to the `info/attributes` of the repository and of each submodule that has a `vendor/` directory, so a vendored package's own line-ending rules don't make the checkout look modified |
+| [build-forma.sh](build-forma.sh) | Build the tagged Forma Explorer, embed only the two public assets and cross-compile the vendored Forma CLI with Go. Record the viewer version for the manifest generator. |
 | [build-centurion.sh](build-centurion.sh) | centurion's `dist` preset for one platform, installed into a stage and archived as `bin/`, `share/` (when the build installs it) and, on macOS, `lib/`. It fails when the stage lacks `bin/centurion` or `bin/centuriond`. On macOS it copies the LLVM runtime into `lib/` and rewrites the load paths; on Linux it checks that the C++ runtime is linked statically |
 | [build-explorer.sh](build-explorer.sh) | Explorer's build once, then one archive per platform with the pinned Node.js; `tar` runs with `COPYFILE_DISABLE=1` so no `._` entries are archived |
 | [explorer-launcher.sh](explorer-launcher.sh) | `bin/centurion-explorer` in the Explorer archive. From the home's `config.toml` it exports `PORT`, `EXPLORER_CENTURION_DATABASE`, `EXPLORER_SOCKET`, `EXPLORER_DAEMON_COMMAND` (`<home>/bin/centuriond`) and `EXPLORER_DAEMON_IDLE_EXIT`, each only when not already set, so Explorer reaches the same database as `centurion` and starts and holds `centuriond` ([spec](https://github.com/locusipse/products/blob/main/utilities/installer/specs/spec.md#the-explorer-launcher)) |

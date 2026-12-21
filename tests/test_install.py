@@ -64,7 +64,7 @@ class InstallTest(unittest.TestCase):
         shutil.rmtree(self.tmp)
 
     def release(self, name, platform=PLATFORM, corrupt=False, extra_line=None,
-                version="test", legacy=False, share=None):
+                version="test", legacy=False, share=None, unified=False):
         """Build a release directory for release NAME and return its path.
         VERSION picks the build of the program it carries; LEGACY makes it a
         release of the shell installer, with no program; SHARE gives the
@@ -77,6 +77,9 @@ class InstallTest(unittest.TestCase):
             "centurion": {"centurion": f"centurion-{name}", "centuriond": f"centuriond-{name}"},
             "centurion-explorer": {"centurion-explorer": f"explorer-{name}"},
         }
+        if unified:
+            components["forma"] = {"forma": f"forma-{name}"}
+            lines.append(f"forma-explorer 0.{name}")
         for component, programs in components.items():
             file = f"{component}-{name}-{platform}.tar.gz"
             archive(os.path.join(d, file), programs,
@@ -126,6 +129,88 @@ class InstallTest(unittest.TestCase):
     def manifest(self):
         with open(os.path.join(self.home, "manifest.json")) as f:
             return json.load(f)
+
+    def ctrn(self, *args, check=True):
+        return subprocess.run(
+            [os.path.join(self.env["HOME"], ".local", "bin", "ctrn"), *args],
+            env=self.env, capture_output=True, text=True, check=check,
+        )
+
+    def test_unified_check_update_and_revert(self):
+        first = self.release("1", version="one", unified=True)
+        second = self.release("2", version="two", unified=True)
+        self.run_install("--from-dir", first, "--modify-path")
+        public = os.path.join(self.env["HOME"], ".local", "bin", "ctrn")
+        self.assertFalse(os.path.islink(public))
+        with open(os.path.join(self.env["HOME"], ".zshrc")) as rc:
+            self.assertIn(".local/bin", rc.read())
+        registry = os.path.join(self.home, "forma-projects.json")
+        with open(registry, "w") as f:
+            f.write('{"projects":{}}')
+        before = self.manifest()
+        check = self.ctrn("check", "--from-dir", second)
+        for name in ["centurion", "centurion-explorer", "forma", "ctrn"]:
+            self.assertIn(f"{name}: 1 -> 2", check.stderr)
+        self.assertIn("forma-explorer: 0.1 -> 0.2", check.stderr)
+        self.assertEqual(before, self.manifest())
+        self.assertEqual(sha256(public), before["ctrn_sha256"])
+        for version, folder in [("2", second), ("2", second), ("1", first)]:
+            self.ctrn("update", "--from-dir", folder)
+            self.assertEqual(self.ctrn("forma", "lint").stdout.strip(), f"forma-{version}")
+            self.assertEqual(self.ctrn("centurion", "version").stdout.strip(), f"centurion-{version}")
+            self.assertEqual(self.program("centurion-explorer"), f"explorer-{version}")
+            self.assertEqual(self.program("centuriond"), f"centuriond-{version}")
+            self.assertEqual(self.manifest()["forma_explorer"], "0." + version)
+            self.assertEqual(sha256(public), sha256(os.path.join(self.home, "bin", "centurion-update")))
+            self.assertEqual(sha256(public), self.manifest()["ctrn_sha256"])
+        self.run_update("--uninstall")
+        self.assertFalse(os.path.exists(public))
+        with open(registry) as f:
+            self.assertEqual(f.read(), '{"projects":{}}')
+
+    def test_unified_failures_leave_current_and_both_executables_intact(self):
+        self.run_install("--from-dir", self.release("1", unified=True))
+        before = self.manifest()
+        for name, file in [("2", f"forma-2-{PLATFORM}.tar.gz"),
+                           ("3", "release.txt"),
+                           ("4", "centurion-update-" + program.host_platform()),
+                           ("5", None)]:
+            bad = self.release(name, version="new", unified=file is not None)
+            if file:
+                with open(os.path.join(bad, file), "ab") as f:
+                    f.write(b"\n")
+            result = self.ctrn("update", "--from-dir", bad, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(before, self.manifest())
+            for path in [os.path.join(self.home, "bin", "centurion-update"),
+                         os.path.join(self.env["HOME"], ".local", "bin", "ctrn")]:
+                self.assertEqual(sha256(path), before["ctrn_sha256"])
+            self.assertEqual(self.ctrn("forma", "lint").stdout.strip(), "forma-1")
+
+    def test_unified_upgrade_from_local_build(self):
+        self.run_install("--from-dir", self.release("1"))
+        local = os.path.join(self.home, "tools", "current")
+        public = os.path.join(self.env["HOME"], ".local", "bin")
+        os.makedirs(local)
+        os.makedirs(public)
+        for directory in [local, public]:
+            shutil.copy(program.build(), os.path.join(directory, "ctrn"))
+        with open(os.path.join(local, "forma"), "w") as f:
+            f.write("stale")
+        self.ctrn("update", "--from-dir", self.release("2", unified=True))
+        self.assertEqual(self.ctrn("forma", "lint").stdout.strip(), "forma-2")
+
+    def test_unified_refuses_unrelated_ctrn(self):
+        public = os.path.join(self.env["HOME"], ".local", "bin")
+        os.makedirs(public)
+        path = os.path.join(public, "ctrn")
+        with open(path, "w") as f:
+            f.write("unrelated")
+        result = self.run_install("--from-dir", self.release("1", unified=True), check=False)
+        self.assertNotEqual(result.returncode, 0)
+        with open(path) as f:
+            self.assertEqual(f.read(), "unrelated")
+        self.assertFalse(os.path.lexists(os.path.join(self.home, "current")))
 
     def test_fresh_install_lays_out_home(self):
         d = self.release("1")
