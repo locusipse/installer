@@ -761,7 +761,7 @@ const config = `# Centurion configuration. The installer writes this file once a
 # overwrites it; edit it freely.
 
 [daemon]
-# How long an on-demand centuriond stays up with nothing to do
+# How long an on-demand centuriond stays up with nothing to do.
 # Running work, armed timers and connected Explorer windows keep it up
 # regardless.
 idle_exit = "5m"
