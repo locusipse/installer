@@ -3,11 +3,11 @@
 // directory, removes staging left by an earlier run, stages and verifies
 // every archive, checks every bin/ and share/ name and copies each share/
 // entry beside its slot before it changes anything installed, and puts back
-// current, bin/, share/ and manifest.json if a later step fails (installer
-// ADR 0003, ADR 0004).
+// current, bin/, share/ and manifest.json if a later step fails, so that a
+// failed install leaves the previous one working.
 //
 // bin/ holds links into current. share/ holds directories the installer
-// owns, copied from the release (ADR 0004 as amended by change P-107), so
+// owns, copied from the release rather than linked into current, so
 // that a path such as <home>/share/centurion stays valid when a tool
 // resolves it and the release it came from is later removed.
 package install
@@ -244,8 +244,9 @@ func (in *Installer) Uninstall(ctx context.Context) error {
 		return err
 	}
 	defer unlock()
-	// Ask an on-demand daemon to stop first, if this release's CLI can
-	// (engine ADR-0026). Its failure changes nothing.
+	// Ask an on-demand daemon to stop first, if this release's CLI can, so
+	// that it is not left running from programs about to be removed. Its
+	// failure changes nothing.
 	if cli := in.path("bin", "centurion"); isExecutable(cli) {
 		sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		_ = exec.CommandContext(sctx, cli, "serve", "stop").Run()
@@ -761,8 +762,8 @@ const config = `# Centurion configuration. The installer writes this file once a
 
 [daemon]
 # How long an on-demand centuriond stays up with nothing to do
-# (centurion-engine ADR-0026). Running work, armed timers and connected
-# Explorer windows keep it up regardless.
+# Running work, armed timers and connected Explorer windows keep it up
+# regardless.
 idle_exit = "5m"
 # The database every command and Explorer use by default, relative to this
 # directory. The daemon's socket, lock and log sit beside it.
@@ -824,8 +825,8 @@ func listedShares(m manifest.Manifest) []string {
 }
 
 // ownedShares lists the entries of share/ that are the installer's: those
-// manifest.json lists, and links into ../current/, which installers before
-// change P-107 made.
+// manifest.json lists, and links into ../current/, which installers made
+// before share/ entries were copies.
 func (in *Installer) ownedShares(m manifest.Manifest) (map[string]bool, error) {
 	dir := in.path("share")
 	owned := map[string]bool{}
