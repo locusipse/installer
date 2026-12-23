@@ -29,7 +29,14 @@ stage="$src/build/stage-$platform"
 rm -rf "$stage"
 
 say "configuring centurion $version for $platform in $build"
-(cd "$src" && cmake --preset dist -B "$build")
+# On Linux, link with LLVM's lld: GNU ld runs out of memory on centurion's
+# static link inside a Docker VM of 12 GB.
+case $platform in
+linux-*) linker="-DCMAKE_LINKER_TYPE=LLD" ;;
+*) linker="" ;;
+esac
+# shellcheck disable=SC2086 # $linker is empty or one word
+(cd "$src" && cmake --preset dist -B "$build" $linker)
 say "building with $jobs jobs"
 cmake --build "$build" --parallel "$jobs"
 cmake --install "$build" --prefix "$stage"
