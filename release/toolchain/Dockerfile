@@ -1,4 +1,5 @@
-# Linux build environment for centurion release archives: clang, libc++,
+# Linux build environment for centurion release archives: libcurl's
+# development package (centurion links the system's libcurl), clang, libc++,
 # libunwind, and clang-format and clang-tidy (centurion configures with them)
 # from apt.llvm.org, CMake from Kitware's release, Ninja. Built for
 # linux/arm64 and linux/amd64 by `make toolchain-image`; the pins are in
@@ -15,7 +16,7 @@ ARG CMAKE_SHA256_X86_64
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      ca-certificates curl gnupg git ninja-build python3 binutils file xz-utils make \
+      ca-certificates curl gnupg git ninja-build python3 binutils file xz-utils make libcurl4-openssl-dev \
  && curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor -o /usr/share/keyrings/llvm.gpg \
  && echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/noble/ llvm-toolchain-noble-${LLVM_MAJOR} main" \
       > /etc/apt/sources.list.d/llvm.list \

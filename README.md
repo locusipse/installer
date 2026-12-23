@@ -8,7 +8,9 @@ file at `~/.local/bin/ctrn` and all private programs under `~/.centurion`.
 ## Install and update
 
 Install on Apple silicon macOS or Linux arm64 or x86_64. Downloads are public.
-The bootstrap needs curl and either shasum or sha256sum.
+The bootstrap needs curl and either shasum or sha256sum. On Linux, Centurion
+links the system's libcurl, 7.85.0 or later with HTTPS: `libcurl4` on Debian
+and Ubuntu, `libcurl` on Fedora and RHEL.
 
 ```sh
 curl -fsSL https://github.com/locusipse/installer/releases/latest/download/install.sh | sh
