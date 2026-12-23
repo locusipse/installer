@@ -59,7 +59,8 @@ Register every new top-level directory or document in this table.
 - **Public downloads.** Verify that a new installation and update work
   without GitHub credentials. Keep release publishing authenticated.
 - **The installer doesn't manage the daemon.** Lifecycle belongs to the
-  engine and Centurion (engine ADR-0026).
+  engine and Centurion, whose on-demand daemon starts when a command needs
+  it and retires by itself when idle.
 - **Formats are versioned.** A change to `release.txt` or `manifest.json`
   that an older reader can't follow bumps its `format` (a new optional
   field an older reader ignores, such as a component's `share`, does not), and the latest

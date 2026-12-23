@@ -3,8 +3,9 @@
 #
 #   curl -fsSL https://github.com/locusipse/installer/releases/latest/download/install.sh | sh
 #
-# This script is a bootstrap (installer ADR 0003). It works out this
-# machine's platform, downloads the installer program
+# This script is only a bootstrap: undoing a half-finished install is hard to
+# get right and to test in shell, so a program does the installing. The
+# script works out this machine's platform, downloads the installer program
 # centurion-update-<platform> and SHA256SUMS from the installer release,
 # refuses the program if its checksum does not match, and runs
 # `centurion-update install` with the options it was given:

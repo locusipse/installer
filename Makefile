@@ -102,7 +102,8 @@ dist-forma: need-release
 	sh release/build-forma.sh $(FORMA_SRC) $(FORMA_TAG) $(FORMA_EXPLORER_SRC) $(FORMA_EXPLORER_TAG) $(DIST) $(PLATFORMS)
 
 # The installer program, cross-compiled for every platform without
-# containers (installer ADR 0003; project-standards go:static-build).
+# containers: Go builds a static binary for any of them on one machine
+# (project-standards go:static-build).
 dist-installer: need-release
 	mkdir -p $(DIST)
 	set -e; for p in $(PLATFORMS); do \
