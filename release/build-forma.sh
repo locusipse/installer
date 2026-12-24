@@ -31,7 +31,7 @@ for platform in "$@"; do
 	os=${platform%%-*}
 	arch=${platform#*-}
 	case $arch in x86_64) arch=amd64 ;; esac
-	(cd "$work/src" && CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -mod=vendor -trimpath -tags explorer -o "$work/stage/bin/forma" ./cmd/forma)
+	(cd "$work/src" && CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -mod=vendor -trimpath -tags explorer -ldflags "-X github.com/locusipse/forma/internal/cli.Version=$version" -o "$work/stage/bin/forma" ./cmd/forma)
 	archive="$out/forma-$version-$platform.tar.gz"
 	COPYFILE_DISABLE=1 tar -czf "$archive" -C "$work/stage" bin
 	say "wrote $archive ($(sha256 "$archive"))"

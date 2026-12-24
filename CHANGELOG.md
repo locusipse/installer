@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The Forma release build stamps Forma's version, so `forma version` prints
+  `forma <version>` instead of `forma dev`.
+
 ## [2026.12.3](https://github.com/locusipse/installer/releases/tag/v2026.12.3)
 
 - Ships Centurion 0.3.0, Centurion Explorer 0.3.1 and Forma 0.2.0 (with
