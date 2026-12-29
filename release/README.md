@@ -97,22 +97,7 @@ use shell variables for the chosen tags and release number.
 | [manifest.sh](manifest.sh) | `release.txt`, `install.sh` and `SHA256SUMS` from the archives and the programs; refuses a release missing the program for a platform |
 | [publish.sh](publish.sh) | The GitHub releases; a dry run unless `PUBLISH=1` |
 
-## Not yet tried
+## Linux builds
 
-Status (2026-12-13): the build steps have not been run, except that the
-program cross-compiles for all three platforms. The manifest,
-publishing dry run, `build-centurion.sh`'s checks and the launcher are
-tested with fake archives and stand-in tools
-([tests/test_release.py](../tests/test_release.py)). Expect to adjust the first real
-build:
-
-- centurion has never been built for Linux with apt.llvm.org's LLVM. The
-  `dist` preset's static libc++ link may need libunwind or `-lpthread`
-  adjustments.
-- The macOS step that copies the runtime and rewrites load paths has not
-  run against a real binary.
-- centurion builds without the Impulsor session library on Linux, because
-  centurion's CMake allows it only on arm64 macOS.
-- The build scripts' new checks (both programs present, `share/` archived)
-  and the Explorer launcher's settings are tested with a stand-in `cmake`
-  and `node`; no real archive has carried `share/` yet.
+centurion builds without the Impulsor session library on Linux, because
+centurion's CMake allows it only on arm64 macOS.
