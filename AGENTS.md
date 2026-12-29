@@ -2,11 +2,12 @@
 
 This repository is public. See [Contributing](CONTRIBUTING.md) and the [MIT license](LICENSE).
 
-Installs Centurion and Centurion Explorer into `~/.centurion` from pinned
-releases, and updates them. A Go program, `centurion-update`, a POSIX
-shell bootstrap, `install.sh`, that fetches it, their tests, and the `make`
-targets that build and publish releases. No product code: the release
-scripts call each component's own build.
+Installs Centurion, Centurion Explorer, Forma and Forma Explorer into
+`~/.centurion` from pinned releases, and updates them. One Go program,
+`centurion-update`, also the command `ctrn`; a POSIX shell bootstrap,
+`install.sh`, that fetches it; their tests; and the `make` targets that build
+and publish releases. No product code: the release scripts call each
+component's own build.
 
 Follow [project-standards](https://github.com/locusipse/project-standards).
 ## Context routing table
@@ -15,7 +16,8 @@ Follow [project-standards](https://github.com/locusipse/project-standards).
 |---|---|
 | What is here, and the install command | [README.md](README.md) |
 | Platforms and component versions in each release | [Changelog](CHANGELOG.md) |
-| What the installer does: options, layout, `release.txt`, `manifest.json`, `config.toml`, updating, what is not built yet | [Installation and layout](README.md) |
+| What the installer does: installing, updating, options, uninstalling | [README.md](README.md) |
+| The `release.txt`, `manifest.json` and `config.toml` formats | [internal/release/](internal/release/), [internal/manifest/](internal/manifest/), [internal/install/](internal/install/install.go) |
 | How it works: fetch order, install and update flows, tests | [Installation transaction](internal/install/install.go) |
 | Building and publishing a release: targets, pins, toolchain image, where archives go | [release/README.md](release/README.md) |
 | The program's code: entry point, packages, unit tests | [cmd/centurion-update/](cmd/centurion-update/main.go), [internal/](internal/); the packages are listed in [README.md](README.md#layout) |

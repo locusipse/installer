@@ -47,37 +47,34 @@ A release takes precedence over the previous local builds. Explicit
 development overrides still apply. An existing public file that has been
 changed independently is left in place and the update fails.
 
-## Local builds with a legacy base release
+## Options and uninstalling
 
-For development before the first unified release, start with a base installation of
-Centurion, including the bundled Explorer Node runtime. Build Forma with
-`make build-explorer` and Centurion Explorer with `npm run build` in their
-respective checkouts. From this checkout, run
+`install.sh` takes these options after `sh -s --` when piped. `ctrn check` and
+`ctrn update` take `--home`, `--release` and `--from-dir`, and `ctrn update`
+also takes `--modify-path`.
+
+| Option | Effect |
+| --- | --- |
+| `--home DIR` | Use `DIR`, an absolute path, instead of `$CENTURION_HOME` or `~/.centurion` |
+| `--release NAME` | Install this release instead of the latest |
+| `--from-dir DIR` | Read the release from `DIR` |
+| `--modify-path` | Add the command's directory to `PATH` in the shell's startup file |
+| `--check` | Say whether a different release is available and change nothing |
+| `--uninstall` | Remove the installed programs, keeping `data/` and `config.toml` |
+
+With a custom home, set `CENTURION_HOME` to it both at installation and at
+runtime. Without it at installation, `ctrn` is put in `DIR/commands` instead of
+`~/.local/bin`. To uninstall:
 
 ```sh
-make build-ctrn
-build/ctrn install-local --forma ../forma/bin/forma --explorer ../centurion-explorer
-export PATH="$HOME/.local/bin:$PATH"
-ctrn centurion version
-ctrn forma --help
-ctrn ps
+curl -fsSL https://github.com/locusipse/installer/releases/latest/download/install.sh | sh -s -- --uninstall
 ```
 
-The installer writes a regular executable at `~/.local/bin/ctrn`. Keep the
-private `~/.centurion/bin` off PATH. Local tools are staged under
-`~/.centurion/tools/build-*`. The private `tools/current` link selects the
-active build. The installer copies the built Explorer assets and installed
-production dependencies from its lockfile. Running Explorer uses the base
-release's Node runtime and needs no checkout. Use trusted build inputs.
-With a custom home, set `CENTURION_HOME` at installation and at runtime.
+## Local builds on an older installation
 
-For a previous standalone setup, let the servers exit or run
-`ctrn stop explorer` first. Back up the previous standalone executables
-outside PATH. The installer refuses to overwrite unrelated files. Migrate
-any required ports to `~/.centurion/ctrn.json` and register your projects.
-Leave out the old `centurionServer` override to use the local installation.
-
-Until the first unified release, repeat these steps for local build updates.
+`ctrn install-local --forma FILE --explorer DIR`, built with `make build-ctrn`,
+works only on a home whose installed release is 2026.12.1 or earlier. On a home
+with release 2026.12.2 or later it refuses; use `ctrn update`.
 
 ## Product commands
 
@@ -161,6 +158,7 @@ For a custom database, set `EXPLORER_CENTURION_DATABASE` and the matching
 | Path | What it holds |
 |---|---|
 | [cmd/centurion-update/](cmd/centurion-update/main.go) | Release entry point for the private updater and public command |
+| [cmd/ctrn/](cmd/ctrn/main.go) | Entry point that `make build-ctrn` builds, for local builds on an older installation |
 | [internal/ctrn/](internal/ctrn/) | CLI forwarding, Explorer launch, project registry and process controls |
 | [internal/](internal/) | The program: `install` (the transaction, linking each archive's `bin/` programs into the home and copying its `share/` entries there as directories), `release` (`release.txt`, `SHA256SUMS`), `manifest` (`manifest.json`), `fetch` (directory and GitHub downloads), `archive` (safe unpacking), `atomicfile`, `cli`; unit tests beside each |
 | [install.sh](install.sh) | The bootstrap: downloads the program, checks its checksum, runs `centurion-update install` |
@@ -173,3 +171,7 @@ For a custom database, set `EXPLORER_CENTURION_DATABASE` and the matching
 |---|---|
 | [Cutting a release](release/README.md) | Building and publishing a release: targets, pins, toolchain image |
 | [AGENTS.md](AGENTS.md) | Rules and routing for agents and people working here; read it first |
+
+## License
+
+[MIT](LICENSE).
