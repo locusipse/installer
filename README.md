@@ -7,6 +7,13 @@ file at `~/.local/bin/ctrn` and all private programs under `~/.centurion`.
 
 ## Install and update
 
+The latest release here, 2026.12.3, installs Centurion 0.3.0, Centurion
+Explorer 0.3.1, Forma 0.2.0 and Forma Explorer 0.1.0. Newer versions are on the
+release pages of [Centurion](https://github.com/locusipse/centurion/releases),
+[Centurion Explorer](https://github.com/locusipse/centurion-explorer/releases)
+and [Forma](https://github.com/locusipse/forma/releases), which holds Forma
+Explorer.
+
 Install on Apple silicon macOS or Linux arm64 or x86_64. Downloads are public.
 The bootstrap needs curl and either shasum or sha256sum. On Linux, Centurion
 links the system's libcurl, 7.85.0 or later with HTTPS: `libcurl4` on Debian
